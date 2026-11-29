@@ -391,15 +391,15 @@ cargo build --workspace --release
 ./target/release/nexusq vault status ./example.nqv
 ./target/release/nexusq health
 
-# generate a signing key (prefer --password-file over typing a password)
-./target/release/nexusq key generate ./example.nqv --algorithm ed25519 --purpose sign --password-file ./password.txt
+# generate a signing key (the CLI prompts for the vault password)
+./target/release/nexusq key generate ./example.nqv --algorithm ed25519 --purpose sign
 
 # encrypt and decrypt data
 ./target/release/nexusq data encrypt ./example.nqv --key-id <key-id> ./secret.txt
 ./target/release/nexusq data decrypt ./example.nqv ./secret.txt.nqx ./secret.out
 ```
 
-Treat `password.txt` as a secret: restrict its permissions and never commit it. For development, `cargo build` and `cargo test` work as usual, and the CLI binary is at `target/debug/nexusq`. To build for RISC-V see [`docs/CROSS_COMPILE.md`](docs/CROSS_COMPILE.md). The signing-key example above explicitly uses Ed25519 (classical, not post-quantum); see [`docs/user/CLI.md`](docs/user/CLI.md) for the CLI-supported algorithms and do not infer that every library-level ML-KEM/ML-DSA operation is exposed through the same CLI workflow. The commands are an orientation: create the password file and input file first, and substitute the actual key ID printed by key generation for `<key-id>`.
+For development, `cargo build` and `cargo test` work as usual, and the CLI binary is at `target/debug/nexusq`. To build for RISC-V see [`docs/CROSS_COMPILE.md`](docs/CROSS_COMPILE.md). The signing-key example above explicitly uses Ed25519 (classical, not post-quantum); see [`docs/user/CLI.md`](docs/user/CLI.md) for the CLI-supported algorithms and do not infer that every library-level ML-KEM/ML-DSA operation is exposed through the same CLI workflow. The commands are an orientation: create the input file first, enter the same vault password when prompted, and substitute the actual key ID printed by key generation for `<key-id>`.
 
 **Release deployment:**
 
