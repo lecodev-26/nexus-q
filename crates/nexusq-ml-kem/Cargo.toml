@@ -14,7 +14,7 @@ readme = "README.md"
 repository = "https://github.com/lecodev-26/nexus-q"
 categories = ["cryptography", "no-std"]
 keywords = ["post-quantum", "ml-kem", "kyber", "kem", "lattice"]
-exclude = ["tests/key-gen.rs", "tests/key-gen.json", "tests/encap-decap.rs", "tests/encap-decap.json"]
+exclude = ["tests/key-gen.rs", "tests/key-gen.json", "tests/encap-decap.rs", "tests/encap-decap.json", "tests/acvp"]
 
 [lib]
 name = "ml_kem"

@@ -23,6 +23,7 @@ exclude = [
     "tests/sig-gen.rs",
     "tests/sig-ver.json",
     "tests/sig-ver.rs",
+    "tests/acvp",
 ]
 
 [lib]
