@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the NEXUS-Q workspace crates to crates.io in dependency order.
+"""Publish the actively maintained Rust product crates to crates.io in dependency order. Historical language bindings are excluded.
 
 Skips any crate whose exact (manifest) version is already on crates.io, so
 re-running the workflow only publishes new crates or versions. Expects the
@@ -21,7 +21,6 @@ CRATES = [
     "nexusq-native-backend",
     "nexusq-core",
     "nexusq-c",
-    "nexusq-py",
     "nexusq-cli",
     "nexusq-server",
     "nexusq",

@@ -24,10 +24,15 @@ This guide describes the current implemented surface. Features described as CI-o
 
 ## Current support boundary
 
-The repository includes the Rust core, CLI, C FFI, Python binding and authenticated HTTP server, along with language bindings under `bindings/`. Package availability, platform support and release provenance vary by ecosystem; verify each package against the root README installation table and its binding-specific instructions.
+The supported product includes the Rust core, CLI, authenticated HTTP server and C ABI for native interoperability. Historical language bindings are retained in maintenance mode and are not recommended for new production deployments; see the [legacy bindings inventory](../legacy-bindings/README.md).
 
 The default server bind is loopback. Remote exposure requires a trusted TLS termination boundary; NEXUS-Q does not terminate TLS itself.
 
 ## Security rule
 
 Never put production passwords, bearer tokens, private keys, vault files, or generated logs into source control or documentation. Examples use placeholders only.
+
+
+## Project maintenance scope
+
+Rust is the sole actively maintained development ecosystem. Historical language bindings are retained in maintenance mode; see [Legacy language bindings](../legacy-bindings/README.md).

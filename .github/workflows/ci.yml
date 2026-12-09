@@ -40,8 +40,8 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Check workspace
-        run: cargo check --workspace --all-targets --locked
+        run: cargo check --workspace --exclude nexusq-py --all-targets --locked
       - name: Clippy workspace
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude nexusq-py --all-targets --locked -- -D warnings
       - name: Test workspace
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude nexusq-py --locked

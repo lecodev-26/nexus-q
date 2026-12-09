@@ -64,25 +64,24 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Check
-        run: cargo check --workspace --locked
+        run: cargo check --workspace --exclude nexusq-py --locked
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --exclude nexusq-py --all-targets --locked -- -D warnings
 
       - name: Test debug profile
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --exclude nexusq-py --locked
 
       - name: Test release profile
-        run: cargo test --workspace --locked --release
+        run: cargo test --workspace --exclude nexusq-py --locked --release
 
       - name: Build release
-        run: cargo build --workspace --locked --release
+        run: cargo build --workspace --exclude nexusq-py --locked --release
 
-      - name: SDK smoke
+      - name: Native ABI and Rust application smoke
         run: |
           cargo build -p nexusq-c --locked --release
           cargo test -p nexusq-c --locked
-          cargo test -p nexusq-py --locked
           cargo test -p nexusq-cli --locked
           cargo test -p nexusq-server --locked
 
@@ -236,11 +235,11 @@ jobs:
           "OPENSSL_DIR=$vcpkg\installed\x64-windows" >> $env:GITHUB_ENV
       - name: Release build (macOS Rust workspace)
         if: matrix.os == 'macos-15'
-        run: cargo build --workspace --locked --release --exclude nexusq-py
+        run: cargo build --workspace --exclude nexusq-py --locked --release
 
       - name: Release build (full workspace)
         if: matrix.os != 'macos-15'
-        run: cargo build --workspace --locked --release
+        run: cargo build --workspace --exclude nexusq-py --locked --release
 
   sdk-runtime:
     name: Build version-matched default-provider SDK runtimes
