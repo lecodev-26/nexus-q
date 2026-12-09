@@ -490,6 +490,12 @@ V1–V4 are engineering version lines/snapshots, not proof of production readine
 
 Report suspected vulnerabilities through the [private GitHub Security Advisories form](https://github.com/lecodev-26/nexus-q/security/advisories/new), not in public issues. See [`SECURITY.md`](SECURITY.md) for the private-reporting process and safe public fallback.
 
+## Support NEXUS-Q
+
+NEXUS-Q is free and open-source software (MIT OR Apache-2.0). If it is useful to you, you can support its maintenance and development with a one-time tip or a monthly membership on Ko-fi: [ko-fi.com/nexusq](https://ko-fi.com/nexusq).
+
+Donations fund independent security audits, hosting and infrastructure, and full-time development of the Rust core, CLI, server and apps. Support is voluntary; the project stays free for everyone.
+
 ## Contributing
 
 Contributions of code, tests, documentation, security research, reviews, and design feedback are welcome. **You do not need to contact the maintainer before opening a focused, non-sensitive Pull Request.**
