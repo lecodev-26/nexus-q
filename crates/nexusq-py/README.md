@@ -1,5 +1,8 @@
 # NEXUS-Q Python SDK
 
+
+> **Maintenance mode — historical binding.** This package is retained for reference and possible future redevelopment. It is not part of the actively maintained NEXUS-Q product surface, may expose only a limited subset of the Rust engine, and is not recommended for new production deployments. No routine feature work, compatibility guarantee or registry release is planned. Existing published packages remain available. The supported implementation is Rust; use the C ABI for native interoperability.
+
 Python bindings for NEXUS-Q using PyO3. The binding is a thin native wrapper
 over `nexusq-core`; it does not reimplement cryptography or business logic.
 

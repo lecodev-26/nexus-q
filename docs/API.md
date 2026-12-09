@@ -1,3 +1,5 @@
+> **Current project scope:** Rust is the sole actively maintained API and release ecosystem. C ABI is retained for native interoperability. Python and other language SDKs are historical maintenance-mode bindings and are not supported primary interfaces.
+
 # NEXUS-Q — Public API
 
 > **Status:** Living reference document

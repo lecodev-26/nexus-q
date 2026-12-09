@@ -10,9 +10,9 @@ The workflow checks out recursive submodules and uses Rust 1.88.0 with rustfmt a
 
 1. `python3 .github/scripts/check-unsafe-policy.py`
 2. `cargo fmt --all -- --check`
-3. `cargo check --workspace --all-targets --locked`
-4. `cargo clippy --workspace --all-targets --locked -- -D warnings`
-5. `cargo test --workspace --locked`
+3. `cargo check --workspace --exclude nexusq-py --all-targets --locked`
+4. `cargo clippy --workspace --exclude nexusq-py --all-targets --locked -- -D warnings`
+5. `cargo test --workspace --exclude nexusq-py --locked`
 
 A successful run is evidence that these configured steps passed for the exact checked-out revision. Coverage is a separate scheduled/manual workflow; it is not part of the per-PR Fast CI gate. Its thresholds are independently enforced whenever that workflow runs. It does not establish that every standalone crate, SDK, fuzz target, platform, release path, or manually dispatched workflow passed. It is not an independent security audit, certification, or production-readiness assessment.
 
@@ -38,7 +38,7 @@ These workflows are separate from Fast CI. The trigger column reflects the workf
 | native-backend-gate.yml | Manual dispatch | Experimental native backend provenance, differential/constant-time checks, and performance gates. |
 | native-backend-aa-control.yml | Manual dispatch | Informational A/A control for hosted-runner benchmark noise. |
 | native-assembly-ci.yml | Manual dispatch | Specialized kernel/assembly, formatting, documentation, and unsafe-boundary checks. |
-| sdk-ci.yml | Manual dispatch or reusable workflow call | Language SDK and native runtime checks. |
+| sdk-ci.yml | Manual dispatch only | C/C++ and retained legacy-binding checks; excluded from routine PR validation. |
 | sdk-runtime.yml | Manual dispatch or reusable workflow call | Default RustCrypto C ABI runtime artifacts; not automatically published. |
 | native-runtime.yml | Manual dispatch or reusable workflow call | Experimental native-provider runtime artifacts; separate from default SDK runtime and not automatically published. |
 | pqc-arena.yml | Manual dispatch | PQC Arena registry, runner, schema, and benchmark evidence validation. |
@@ -46,7 +46,7 @@ These workflows are separate from Fast CI. The trigger column reflects the workf
 | hybrid-benchmark.yml | Manual dispatch | Production hybrid ML-KEM-768/X25519 benchmark evidence. |
 | ai-audit-validation.yml | Push to main or PR, limited to security-audit/workflow paths | Lightweight validation for AI-assisted audit tooling; this is a separate automatic check when its path filters match. |
 | ai-security-audit.yml | Manual dispatch | AI-assisted static security audit workflow, with selectable audit profile. |
-| publish-packages.yml | Manual dispatch | Explicitly confirmed crates.io, PyPI, and RubyGems publication from an already released annotated version tag. |
+| publish-packages.yml | Manual dispatch | Explicitly confirmed Rust crates.io publication from an already released annotated version tag. |
 | publish-nuget.yml | Manual dispatch | Explicitly confirmed NuGet publication using GitHub Actions OIDC and validated RustCrypto runtime artifacts. |
 | v4-release.yml | Manual dispatch | Release evidence build/dry-run; actual GitHub Release publication requires a separate explicit input and exact annotated version tag. |
 
@@ -66,7 +66,7 @@ Do not claim a manual security, fuzz, benchmark, SDK, or release workflow passed
 ## Publication and security boundaries
 
 - No registry publication is triggered by an ordinary push, PR, or successful Fast CI run.
-- Publishing workflows default to a no-op unless the operator explicitly sets the confirmation input.
+- Rust crate publishing defaults to a no-op unless the operator explicitly sets the confirmation input. Historical binding registries are excluded from routine publication.
 - Package publication is restricted by configured release/tag and provenance checks; inspect the current workflow before preparing a release.
 - NuGet uses OIDC; do not add a long-lived NuGet API key to repository secrets.
 - The ordinary SDK runtime remains RustCrypto. Experimental native-provider artifacts are separate and must not be substituted into ordinary SDK packages.
