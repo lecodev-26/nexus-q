@@ -19,7 +19,7 @@
 
 </div>
 
-> **Current project status (checked 2026-10-28):** NEXUS-Q v4.1.2 is the current release. Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending. Registry availability and release provenance are documented separately; the Go module retains independent v0.x versioning. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default path.
+> **Current project status (checked 2026-10-28):** NEXUS-Q v4.1.2 is the current release. Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending. Registry availability and release provenance are documented separately. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default path.
 
 > **v4.1.2 release status (2026-10-28):** **Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending.** The release evidence and limitations are documented in `docs/V4_RELEASE.md`; registry availability is not proof of build provenance for every ecosystem package.
 
@@ -77,7 +77,6 @@ NEXUS-Q is a Rust-first project. Rust is the sole actively maintained developmen
 | Application interfaces | `nexusq`, `nexusq-cli`, `nexusq-server` | Aggregate Rust API, command-line interface, authenticated HTTP service |
 | Native interoperability | `nexusq-c`, `nexusq-cpp`, native assembly | C ABI and C++ wrapper for native integration; assembly is an implementation detail of explicitly selected native components |
 | Optional services | `nexusq-admin`, `nexusq-enrollment`, `nexusq-ha`, `nexusq-hsm`, `nexusq-ocsp`, `nexusq-pki-cluster`, `nexusq-tsa`, `nexusq-x509` | Administration, enrollment, high availability, hardware integration and PKI-related modules; consult individual docs for operational scope |
-| Historical bindings | `bindings/` and `crates/nexusq-py` | Retained for reference and possible future redevelopment; maintenance mode, not part of active development or routine releases |
 | Performance evidence | `arena/`, `BENCHMARKS.md`, `docs/performance/` | Benchmark adapters, methodology, measured reports and historical engineering decisions |
 
 The repository already includes visual assets for the architecture flow, project overview and benchmark comparisons. Benchmark visuals are based on the documented measurements; consult the accompanying tables and run-specific notes rather than treating a graphic as a standalone performance guarantee.
@@ -88,17 +87,12 @@ The [NEXUS-Q architecture diagram](https://gitdiagram.com/lecodev-26/nexus-q) pr
 
 At a high level, the diagram groups the system into four complementary areas:
 
-- **User interfaces:** the Rust command-line application and HTTP server provide the supported application entry points. The C ABI is retained for native interoperability. Historical language bindings are not actively maintained or recommended for new deployments.
+- **User interfaces:** the Rust command-line application and HTTP server provide the supported application entry points. The C ABI is retained for native interoperability.
 - **Core security:** the vault lifecycle coordinates protected operations and key state. Policy evaluation governs whether operations are permitted; identity records, audit logging, hardware abstractions and encrypted-file operations provide supporting security capabilities.
 - **Cryptographic primitives:** ML-KEM and ML-DSA supply post-quantum cryptographic functionality, with crypto kernels and backend integrations providing the implementation layer. The native backend is optional and experimental; RustCrypto remains the default path unless a feature or integration explicitly opts into another backend.
 - **PKI and supporting services:** certificate enrollment, X.509 support, OCSP, PKI clustering, administration, timestamping and external-key-provider integration extend the engine with infrastructure and operational workflows. Their availability and deployment requirements are component-specific.
 
 The diagram is a high-level codebase map, not a deployment topology, a guarantee that every integration is enabled, or a security certification. In particular, optional backends and service integrations should be treated according to their individual maturity and configuration. For implementation details and the precise dependency rules, start with [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), then consult the [threat model](docs/THREAT_MODEL.md) and [security model](docs/SECURITY_MODEL.md).
-
-
-### Historical language bindings — maintenance mode
-
-The repository retains earlier bindings for Python, Go, Java, Kotlin, PHP, Ruby, Swift, Dart, .NET and TypeScript/Node.js. They are preserved for historical reference and possible future redevelopment, but are **not part of the actively maintained product surface**. They may expose only a limited subset of the Rust engine, may lag behind current capabilities, and are not recommended for new production deployments. No routine fixes, feature work, compatibility guarantees or registry releases are planned. Existing published packages are not being removed or unpublished. The supported implementation and release path is Rust; use the C ABI when native interoperability is required. See [the legacy bindings guide](docs/legacy-bindings/README.md) for scope and status.
 
 
 
@@ -186,12 +180,11 @@ Every operation goes through the same building blocks: a password unlocks an enc
 | `crates/nexusq-cli` | The `nexusq` binary. A thin wrapper over the library; no cryptography. |
 | `crates/nexusq-server` | The `nexusq-server` binary and authenticated HTTP service. |
 | `crates/nexusq-c` · `crates/nexusq-cpp` | The native C ABI and C++ interoperability wrapper. |
-| `crates/nexusq-py` · `bindings/` | Historical language bindings retained in maintenance mode; see `docs/legacy-bindings/`. |
 | `arena/` | The PQC Benchmark Arena: pinned external implementations and normalized JSONL output. |
 | `fuzz/` · `artifact-archive/` | Fuzz targets and the archived V1/V2/V3 evidence with SHA-256 manifests. |
 | `docs/` · `deploy/` · `examples/` | Documentation, release packaging and C examples. |
 
-**Current `main` build requirements:** Rust 1.88 or newer (edition 2024, matching the current `Cargo.toml` MSRV) and Git. Published packages may have different source provenance and MSRV; check the specific package metadata when targeting an older toolchain. The C/C++ toolchain is required only when building the native interoperability layer. Historical language bindings are not part of the standard build.
+**Current `main` build requirements:** Rust 1.88 or newer (edition 2024, matching the current `Cargo.toml` MSRV) and Git. Published packages may have different source provenance and MSRV; check the specific package metadata when targeting an older toolchain. The C/C++ toolchain is required only when building the native interoperability layer.
 
 **Target platforms:** Linux (x86_64, aarch64); Android / Termux (aarch64); RISC-V (`riscv64gc-unknown-linux-gnu`), build verified; macOS and Windows release builds are validated by the V2 CI/release gate.
 
@@ -440,10 +433,6 @@ NEXUS-Q v4.1.2 is the current published Rust release. Rust is the sole actively 
 | C ABI | Build `nexusq-c` from source or use the versioned native runtime assets attached to the [GitHub release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2). |
 
 The `nexusq` metacrate groups the published Rust library crates (`nexusq-core`, `nexusq-kernels`, `nexusq-ml-kem`, `nexusq-ml-dsa`). The CLI and server are independently installable. Optional Rust modules and the experimental native backend have their own feature and publication boundaries; consult their crate documentation before enabling them.
-
-### Historical language packages — maintenance mode
-
-Previously published Python, Go, Java, Kotlin, PHP, Ruby, TypeScript/Node.js, .NET, Swift and Dart packages remain available in their respective registries. They are retained for historical reference and possible future redevelopment, but are not part of active development or routine releases. Their APIs may expose only a limited subset of the Rust engine and are not recommended for new production deployments. No routine updates or new releases are planned; existing packages are not being removed or unpublished. See [Legacy language bindings](docs/legacy-bindings/README.md).
 
 <div align="center">
 
