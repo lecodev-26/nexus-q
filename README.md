@@ -69,7 +69,7 @@ This is a quick orientation, not a substitute for the per-module documentation o
 
 ## Modules and interfaces
 
-NEXUS-Q is a Rust-first project. Rust is the sole actively maintained development ecosystem and owns the cryptographic core, CLI, server and supported application interfaces. C/C++ and native assembly remain low-level interoperability or implementation components; they are not separate primary SDK products. Language bindings for other ecosystems are retained as historical work in maintenance mode, not as supported interfaces for new production deployments.
+NEXUS-Q is a Rust-first project. Rust is the sole actively maintained development ecosystem and owns the cryptographic core, CLI, server and supported application interfaces. C/C++ and native assembly remain low-level interoperability or implementation components; they are not separate primary SDK products.
 
 | Area | Main components | Purpose / boundary |
 |---|---|---|
@@ -374,7 +374,7 @@ V4 is now represented by the `v4-engineering-2026-10-16` engineering tag and is 
 <details>
 <summary><b>V2.0.0 and V1.0 status</b></summary>
 
-The v2 engineering line is frozen on `nexusqv2` at version `2.0.0`. V2 preserves the v1 security model while adding the completed performance, correctness/interoperability, security/fuzzing, backend-strategy and release gates. The GitHub V2.0.0 engineering release is historical; crates.io, PyPI and other SDK registries remain separate publication operations. See [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md), [`docs/V2_RELEASE.md`](docs/V2_RELEASE.md) and [`docs/V2_BENCHMARK_BASELINE.md`](docs/V2_BENCHMARK_BASELINE.md).
+The v2 engineering line is frozen on `nexusqv2` at version `2.0.0`. V2 preserves the v1 security model while adding the completed performance, correctness/interoperability, security/fuzzing, backend-strategy and release gates. The GitHub V2.0.0 engineering release is historical; registry publication is a separate distribution operation. See [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md), [`docs/V2_RELEASE.md`](docs/V2_RELEASE.md) and [`docs/V2_BENCHMARK_BASELINE.md`](docs/V2_BENCHMARK_BASELINE.md).
 
 The v1.0 engineering baseline is complete and intentionally frozen. The final CI/Arena evidence established a reproducible reference point for correctness, security gates, deployment, documentation and PQC performance. The v1 baseline is **not presented as a performance leader**, and no unsupported production-certification or independent-audit claim is made. External registry/package publication is intentionally deferred. See [`BENCHMARKS.md`](BENCHMARKS.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
