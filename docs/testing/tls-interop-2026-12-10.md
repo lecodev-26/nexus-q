@@ -89,8 +89,11 @@ ALL CHECKS PASSED
 
 ### 6. Certificate validation — PASS
 
-- The Go client trusts only the PEM passed with `-cert`; the
-  handshake succeeds with that certificate and only with it.
+- The Go client configures exclusively the PEM passed with `-cert`
+  as its trust authority (`RootCAs` in `main.go`); the handshake
+  succeeds with that certificate. No additional negative test was
+  run with an incorrect certificate, so rejection of a wrong
+  certificate was not demonstrated in this run.
 - `curl --cacert cert.pem` validates the certificate.
 - `openssl x509 -in cert.pem -noout -fingerprint -sha256` gives
   `A9:1E:C5:0F:…:61:DB`, which (lowercase, colons removed) equals the
