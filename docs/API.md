@@ -380,7 +380,7 @@ Protected HTTP requests pass the current server authentication boundary. The cor
 
 ### 7.4 Transport
 
-The current server speaks HTTP and does not terminate TLS itself. The safe default is loopback (`127.0.0.1`). Remote exposure requires a trusted TLS termination boundary and `NEXUSQ_TRUSTED_TLS_TERMINATION=1`.
+The server speaks HTTP on loopback by default and terminates hybrid TLS 1.3 natively when `NEXUSQ_TLS_CERT_FILE` and `NEXUSQ_TLS_KEY_FILE` are set (TLS 1.3 only, `X25519MLKEM768` first). Remote exposure requires either native TLS or a trusted TLS termination boundary with `NEXUSQ_TRUSTED_TLS_TERMINATION=1`.
 
 Unix-socket transport is not part of the current server implementation.
 
