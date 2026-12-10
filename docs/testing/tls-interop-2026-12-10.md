@@ -1,10 +1,11 @@
-# TLS interop verification — 2026-12-10 (partial)
+# TLS interop verification — 2026-12-10 / 2026-12-11 (complete)
 
-> **Status: PARTIAL — 7 of 8 criteria passed. This verification is NOT
-> complete.** The packet-capture criterion (criterion 7, ServerHello
-> `key_share` group `4588` / `0x11ec`) is **pending external
-> verification** and was not observed in traffic. Nothing in this
-> document claims otherwise.
+> **Status: COMPLETE — 8 of 8 criteria passed.** The packet-capture
+> criterion (criterion 7, ServerHello `key_share` group `4588` /
+> `0x11ec`) was verified on 2026-12-11 on a physical PC; see
+> "External verification — 2026-12-11 (physical PC)" below. The
+> sandbox run on 2026-12-10 passed 7 of 8 criteria; the capture leg
+> could not run there and was completed externally.
 
 Manual pre-release interoperability check for the native hybrid TLS 1.3
 termination merged in PR #252 (commit `e68dacf`, closing #236).
@@ -99,10 +100,20 @@ ALL CHECKS PASSED
   `A9:1E:C5:0F:…:61:DB`, which (lowercase, colons removed) equals the
   `cert_sha256` reported by `/health`.
 
-### 7. Group on the wire (ServerHello `key_share` = 4588 / 0x11ec) — PENDING EXTERNAL VERIFICATION
+### 7. Group on the wire (ServerHello `key_share` = 4588 / 0x11ec) — PASS (verified externally 2026-12-11)
 
-**Not verified.** tshark 4.2.2 was installed, but loopback capture is
-impossible in the Linux sandbox where this run happened:
+**Verified on a physical PC on 2026-12-11** (see "External
+verification — 2026-12-11 (physical PC)" below). The capture on
+loopback recorded 57 packets, 0 dropped; three ServerHello messages
+were observed — streams 0 and 2 negotiated group `29` (`X25519`),
+stream 1 negotiated group `4588` (`0x11ec`, `X25519MLKEM768`) with a
+1120-byte key exchange — and the TLS 1.2 attempt ended with a
+`protocol_version` alert. PCAP SHA-256:
+`dec904f71612a74fa57e0b885163c9acce2d84596db732ee122238440361f56b`.
+
+The capture could not run in the Linux sandbox on 2026-12-10:
+tshark 4.2.2 was installed there, but loopback capture is impossible
+in that sandbox:
 
 ```text
 tshark: cap_set_proc() fail return: Operation not permitted
@@ -116,31 +127,46 @@ Root cause: the sandbox's capability bounding set
 `CAP_NET_ADMIN`, and a raw `AF_PACKET` socket returns `EPERM` even as
 root. No capability, group membership or `setcap` change made from
 inside the sandbox can add capabilities outside the bounding set.
-No pcap file was produced, and no group value was observed in traffic.
-See "Remaining steps" below for how to complete this criterion.
+No pcap file was produced in the sandbox run, and no group value was
+observed in traffic there.
 
 ### 8. HTTP over TLS — PASS
 
 `/health` returned HTTP 200 with the full JSON body over `https://`,
 both via `curl --cacert` and via the Go client checks.
 
-## Remaining steps (external machine)
+## External verification — 2026-12-11 (physical PC)
 
-To complete criterion 7, run the capture leg on a machine where
-loopback capture works (a laptop or a VM with Wireshark/tshark and
-capture permissions). The server and client steps are the same as in
-this run (`scripts/tls-interop/README.md`, sections 1–3); only the
-capture needs the other machine:
+Criterion 7 was completed on 2026-12-11 on a physical PC, where
+loopback capture works. The server was compiled and run from a
+temporary clone of `main`, without modifying the original working
+repository. The Go client (`scripts/tls-interop`) completed all
+three checks — hybrid, classical, TLS 1.2 refusal — and `/health`
+responded HTTP 200, confirming TLS 1.3, the configured key exchange
+groups and the certificate fingerprint.
+
+The capture was done on loopback (`lo`) with tcpdump and analysed
+afterwards with TShark:
+
+- Packets captured: **57**; packets dropped: **0**.
+- ServerHello, stream 0: group `29` (`X25519`).
+- ServerHello, stream 1: group `4588` (`0x11ec`,
+  `X25519MLKEM768`), key exchange of 1120 bytes.
+- ServerHello, stream 2: group `29` (`X25519`).
+- The TLS 1.2 connection ended with a `protocol_version` alert.
+- PCAP SHA-256:
+  `dec904f71612a74fa57e0b885163c9acce2d84596db732ee122238440361f56b`.
+
+The PCAP file itself is not versioned in this repository; the
+results, the SHA-256 above and the capture procedure below are the
+preserved evidence. The capture procedure followed was the one in
+`scripts/tls-interop/README.md`, section 5 (capture leg), with
+tcpdump in place of tshark for the recording step:
 
 1. Start `nexusq-server` with TLS as in `scripts/tls-interop/README.md`
    (Ed25519 test certificate, `127.0.0.1:8443`).
 2. In a second terminal, start the capture **before** running the
-   client:
-
-   ```sh
-   sudo tshark -i lo -f "tcp port 8443" -w /tmp/tls-236.pcap
-   ```
-
+   client (here with tcpdump on `lo`, filter `tcp port 8443`).
 3. Run the Go client once:
 
    ```sh
@@ -149,7 +175,7 @@ capture needs the other machine:
    ```
 
 4. Stop the capture and extract the group from the ServerHello
-   (`tls.handshake.type == 2`):
+   (`tls.handshake.type == 2`) with TShark:
 
    ```sh
    tshark -r /tmp/tls-236.pcap -Y "tls.handshake.type == 2" \
@@ -162,11 +188,10 @@ capture needs the other machine:
    `0x11eb` is a different group (`secp256r1MLKEM768`); do not
    confuse them.
 
-When that value is confirmed, record the tshark output here (or in the
-release PR) and update the status line at the top of this document.
-Until then, the interop verification remains partial.
+With the `4588` value confirmed in stream 1, the interop
+verification is complete: 8 of 8 criteria passed.
 
 Note: the optional OpenSSL + oqsprovider leg
 (`openssl s_client -connect 127.0.0.1:8443 -groups X25519MLKEM768
--brief`) was not run either: the sandbox has OpenSSL 3.0.13 without
+-brief`) was not run: the sandbox has OpenSSL 3.0.13 without
 ML-KEM. It is optional and not required for acceptance.
