@@ -8,13 +8,22 @@
 //! * Classical certificates only (Ed25519, ECDSA P-256/P-384, RSA-2048+),
 //!   loaded from operator-supplied PEM files. ML-DSA certificates are
 //!   rejected here on purpose: no standard client can verify them yet, and
-//!   they are a follow-up, not part of this implementation.
+//!   they are a follow-up, not part of this implementation. ECDSA
+//!   certificates on any other curve (P-521, secp256k1, ...) are rejected
+//!   explicitly: the named curve is checked, not just the key algorithm.
 //! * Key exchange groups pinned explicitly in code, hybrid first:
 //!   `X25519MLKEM768`, `X25519`, `SECP256R1`, `SECP384R1`. Pure ML-KEM
 //!   groups are never offered (no classical fallback inside the group).
-//! * The private key file must not be readable by other users (Unix
-//!   permissions `0400`/`0600`); startup is refused otherwise. A warning
-//!   is not enough: this server refuses unsafe defaults.
+//! * The private key file must not be readable by other users. On Unix the
+//!   server checks the file mode (`0400`/`0600`) and refuses to start
+//!   otherwise; a warning is not enough: this server refuses unsafe
+//!   defaults. On Windows the server cannot inspect file ACLs — there is
+//!   no standard-library API for them, and a Win32 security-descriptor
+//!   check would be a large block of unsafe code that this project's
+//!   Linux-only CI could never exercise — so no startup check runs there
+//!   and the operator must restrict the key file with ACLs so only the
+//!   service identity and administrators can read it (see
+//!   `docs/SERVER.md` and `docs/DEPLOYMENT.md`).
 //! * No client authentication (mTLS is out of scope); bearer auth is
 //!   unchanged. No key material is ever logged.
 //!
@@ -38,7 +47,7 @@ use rustls::{
     version::TLS13,
 };
 use sha2::{Digest, Sha256};
-use x509_cert::der::Decode;
+use x509_cert::der::{Decode, asn1::ObjectIdentifier};
 
 /// Key exchange groups offered by the server, in preference order.
 /// Hybrid first: a client without ML-KEM support negotiates plain
@@ -67,6 +76,13 @@ const OID_RSA_ENCRYPTION: &str = "1.2.840.113549.1.1.1";
 const OID_ML_DSA_44: &str = "2.16.840.1.101.3.4.3.17";
 const OID_ML_DSA_65: &str = "2.16.840.1.101.3.4.3.18";
 const OID_ML_DSA_87: &str = "2.16.840.1.101.3.4.3.19";
+
+/// Named-curve OIDs accepted for ECDSA server certificates (v1).
+/// P-256 (secp256r1) and P-384 (secp384r1) only. Every other curve —
+/// P-521 (1.3.132.0.35), secp256k1 (1.3.132.0.10), brainpool, ... —
+/// is rejected explicitly by [`check_ec_curve`].
+const OID_EC_P256: &str = "1.2.840.10045.3.1.7";
+const OID_EC_P384: &str = "1.3.132.0.34";
 
 /// Minimum RSA modulus size accepted for the server certificate (bits).
 const MIN_RSA_BITS: usize = 2048;
@@ -132,6 +148,11 @@ pub enum TlsError {
     )]
     UnsupportedKeyAlgorithm { oid: String },
     #[error(
+        "server certificate uses ECDSA curve {oid}, which is not accepted in v1; \
+         use P-256 (1.2.840.10045.3.1.7) or P-384 (1.3.132.0.34)"
+    )]
+    UnsupportedEcCurve { oid: String },
+    #[error(
         "server certificate uses ML-DSA ({oid}); ML-DSA certificates are not \
          supported in v1 because no standard client can verify them yet. \
          Use a classical Ed25519/ECDSA/RSA certificate instead"
@@ -149,8 +170,9 @@ pub enum TlsError {
 ///
 /// Fails fast on every problem: unreadable files, empty chains, unparsable
 /// keys, a key that does not match the certificate, an unsupported (or
-/// ML-DSA) certificate key algorithm, an RSA key below 2048 bits, and a
-/// private key file readable by other users.
+/// ML-DSA) certificate key algorithm, an ECDSA certificate on a curve
+/// other than P-256/P-384, an RSA key below 2048 bits, and a private key
+/// file readable by other users (Unix only — see `check_key_permissions`).
 pub fn load_tls_config(
     cert_path: &Path,
     key_path: &Path,
@@ -203,7 +225,9 @@ pub fn load_tls_config(
 }
 
 /// Refuse to start if the private key file can be read by other users.
-/// On non-Unix platforms there is no mode to check, so this is a no-op.
+///
+/// Unix only: the file mode is checked (`0400`/`0600`). There is no
+/// equivalent check on other platforms (see below).
 #[cfg(unix)]
 fn check_key_permissions(path: &Path) -> Result<(), TlsError> {
     use std::os::unix::fs::PermissionsExt;
@@ -221,6 +245,21 @@ fn check_key_permissions(path: &Path) -> Result<(), TlsError> {
     Ok(())
 }
 
+/// No permission check on non-Unix platforms.
+///
+/// Deliberately no Windows check here: the standard library exposes no
+/// ACL API, and a Win32 security-descriptor inspection (GetNamedSecurityInfo
+/// + DACL walk via `windows-sys`) would be a large block of unsafe code
+/// that cannot be tested in this environment — the sandbox has no Windows
+/// target installed and the project's CI runs Linux only, so the check
+/// could never be exercised anywhere in the pipeline. A check that is
+/// wrong is worse than no check: it would either refuse valid Windows
+/// deployments (inherited SYSTEM/Administrators ACEs are normal there)
+/// or silently pass insecure ones. On Windows the operator must restrict
+/// the key file with ACLs so only the service identity and administrators
+/// can read it; see `docs/SERVER.md` and `docs/DEPLOYMENT.md`. Nothing
+/// in the docs or in error messages claims equivalent protection on all
+/// platforms.
 #[cfg(not(unix))]
 fn check_key_permissions(_path: &Path) -> Result<(), TlsError> {
     Ok(())
@@ -230,14 +269,17 @@ fn check_key_permissions(_path: &Path) -> Result<(), TlsError> {
 ///
 /// Only classical algorithms are accepted in v1. ML-DSA is rejected with
 /// its own error so the operator gets a clear explanation instead of a
-/// generic "unsupported algorithm".
+/// generic "unsupported algorithm". For ECDSA the named curve is checked
+/// explicitly: accepting `id-ecPublicKey` alone would also accept P-521,
+/// secp256k1 and any other curve.
 fn check_leaf_key_algorithm(cert_path: &Path, leaf: &CertificateDer<'_>) -> Result<(), TlsError> {
     let cert = x509_cert::Certificate::from_der(leaf.as_ref())
         .map_err(|err| TlsError::InvalidCertificate(cert_path.to_path_buf(), err.to_string()))?;
     let spki = cert.tbs_certificate().subject_public_key_info();
     let oid = spki.algorithm.oid.to_string();
     match oid.as_str() {
-        OID_ED25519 | OID_EC_PUBLIC_KEY => Ok(()),
+        OID_ED25519 => Ok(()),
+        OID_EC_PUBLIC_KEY => check_ec_curve(spki),
         OID_RSA_ENCRYPTION => {
             let bits = rsa_modulus_bits(spki).ok_or_else(|| {
                 TlsError::InvalidCertificate(
@@ -252,6 +294,29 @@ fn check_leaf_key_algorithm(cert_path: &Path, leaf: &CertificateDer<'_>) -> Resu
         }
         OID_ML_DSA_44 | OID_ML_DSA_65 | OID_ML_DSA_87 => Err(TlsError::MlDsaCertificate { oid }),
         _ => Err(TlsError::UnsupportedKeyAlgorithm { oid }),
+    }
+}
+
+/// Check the named curve of an ECDSA certificate's public key.
+///
+/// Only P-256 and P-384 are accepted in v1. Any other named curve
+/// (P-521, secp256k1, brainpool, ...), explicit parameters instead of a
+/// named curve, or missing parameters are rejected.
+fn check_ec_curve(spki: &x509_cert::SubjectPublicKeyInfo) -> Result<(), TlsError> {
+    let curve = spki
+        .algorithm
+        .parameters
+        .as_ref()
+        .and_then(|params| params.decode_as::<ObjectIdentifier>().ok())
+        .map(|oid| oid.to_string());
+    match curve.as_deref() {
+        Some(OID_EC_P256) | Some(OID_EC_P384) => Ok(()),
+        Some(oid) => Err(TlsError::UnsupportedEcCurve {
+            oid: oid.to_string(),
+        }),
+        None => Err(TlsError::UnsupportedEcCurve {
+            oid: "missing or explicit parameters (not a named curve)".to_string(),
+        }),
     }
 }
 
@@ -383,6 +448,70 @@ mod tests {
         write_test_cert(&dir, &rcgen::PKCS_RSA_SHA256);
         load_tls_config(&dir.join("cert.pem"), &dir.join("key.pem"))
             .expect("valid RSA cert must load");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_ecdsa_p384_certificate_loads() {
+        let dir = test_dir("ecdsa-p384");
+        write_test_cert(&dir, &rcgen::PKCS_ECDSA_P384_SHA384);
+        load_tls_config(&dir.join("cert.pem"), &dir.join("key.pem"))
+            .expect("valid ECDSA P-384 cert must load");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ecdsa_p521_certificate_is_rejected() {
+        let dir = test_dir("ecdsa-p521");
+        write_test_cert(&dir, &rcgen::PKCS_ECDSA_P521_SHA512);
+        let err = load_tls_config(&dir.join("cert.pem"), &dir.join("key.pem")).unwrap_err();
+        assert!(
+            matches!(err, TlsError::UnsupportedEcCurve { ref oid } if oid == "1.3.132.0.35"),
+            "expected UnsupportedEcCurve for P-521 (1.3.132.0.35), got {err:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Self-signed secp256k1 certificate + key, generated once with the
+    /// sandbox openssl CLI (rcgen cannot generate secp256k1 keys):
+    /// `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp256k1
+    ///  -keyout key.pem -out cert.pem -days 2 -nodes -subj "/CN=localhost"`
+    const SECP256K1_CERT_PEM: &str = "-----BEGIN CERTIFICATE-----
+MIIBkDCCATagAwIBAgIUCq1Uh4/E1I/aGeTTDc9cX1Dm2icwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTIxMDE0MDczNFoXDTI2MTIxMjE0
+MDczNFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFYwEAYHKoZIzj0CAQYFK4EEAAoD
+QgAEDkTivyMrTmKrB/yapKGnB9dtOLDiwBsy9AVpIgWJ0MT71U8gUQ91F2wYJJEZ
+1zbRt74sEQJg+3FF3J0lCpnKfaNpMGcwHQYDVR0OBBYEFLzunEhlfmSDbUIOH8YA
+AitnuAmkMB8GA1UdIwQYMBaAFLzunEhlfmSDbUIOH8YAAitnuAmkMA8GA1UdEwEB
+/wQFMAMBAf8wFAYDVR0RBA0wC4IJbG9jYWxob3N0MAoGCCqGSM49BAMCA0gAMEUC
+IQDGBoy7LblKjl/qqeM0v5HbbuYrmAuig3bvkV7BJoCUXgIgNt5qF5q+UNFEX/HG
+efCtJuBWJWwkonbzIlZYl8p4olA=
+-----END CERTIFICATE-----
+";
+    const SECP256K1_KEY_PEM: &str = "-----BEGIN PRIVATE KEY-----
+MIGEAgEAMBAGByqGSM49AgEGBSuBBAAKBG0wawIBAQQgOuf4DGtz0x2fcpOvtvPZ
+2QlbIFBMY95B0p1OsrcVQxGhRANCAAQOROK/IytOYqsH/JqkoacH1204sOLAGzL0
+BWkiBYnQxPvVTyBRD3UXbBgkkRnXNtG3viwRAmD7cUXcnSUKmcp9
+-----END PRIVATE KEY-----
+";
+
+    #[test]
+    fn ecdsa_secp256k1_certificate_is_rejected() {
+        let dir = test_dir("ecdsa-k256");
+        std::fs::write(dir.join("cert.pem"), SECP256K1_CERT_PEM.as_bytes()).unwrap();
+        let mut key_file = std::fs::File::create(dir.join("key.pem")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join("key.pem"), std::fs::Permissions::from_mode(0o600))
+                .unwrap();
+        }
+        key_file.write_all(SECP256K1_KEY_PEM.as_bytes()).unwrap();
+        let err = load_tls_config(&dir.join("cert.pem"), &dir.join("key.pem")).unwrap_err();
+        assert!(
+            matches!(err, TlsError::UnsupportedEcCurve { ref oid } if oid == "1.3.132.0.10"),
+            "expected UnsupportedEcCurve for secp256k1 (1.3.132.0.10), got {err:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
