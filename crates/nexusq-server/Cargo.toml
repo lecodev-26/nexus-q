@@ -40,4 +40,4 @@ subtle = { workspace = true }
 
 [dev-dependencies]
 rcgen = { version = "0.14", features = ["aws_lc_rs"] }
-nexusq-x509 = { path = "../nexusq-x509" }
+nexusq-x509 = { path = "../nexusq-x509", version = "4.1.2" }
