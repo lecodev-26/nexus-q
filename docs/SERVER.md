@@ -55,9 +55,14 @@ and `NEXUSQ_TLS_KEY_FILE` are set (issue #236). The handshake offers
 classical clients still connect. Only TLS 1.3 is accepted; TLS 1.2-only
 clients are refused when TLS is on. The certificate must use a classical
 signature algorithm (Ed25519, ECDSA P-256/P-384, or RSA-2048+); ML-DSA
-certificates are not accepted in v1. The private key file must be readable
-only by the server owner (mode 0600/0400); the server refuses to start
-otherwise, and never logs key material.
+certificates are not accepted in v1, and ECDSA certificates on any other
+curve (P-521, secp256k1, ...) are rejected as well. The private key file
+must be readable only by the server owner. On Unix the server checks the
+file mode (0600/0400) and refuses to start otherwise; on Windows the
+server cannot verify file ACLs, so the operator must restrict the key
+file with ACLs (for example with `icacls`) to the service identity and
+administrators. The startup refusal for loose key permissions applies
+on Unix only. The server never logs key material.
 
 For local development, generate a self-signed Ed25519 certificate with:
 

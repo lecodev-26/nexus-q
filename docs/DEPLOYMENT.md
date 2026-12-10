@@ -73,6 +73,17 @@ A production deployment should use a dedicated service identity.
 
 The deployment must not make the vault, bearer token, or private-key material world-readable.
 
+On Unix the server enforces the private-key restriction itself: it
+refuses to start if the key file is readable by other users (mode
+0600/0400). On Windows there is no equivalent startup check — the
+server cannot inspect file ACLs — so the operator must restrict the
+key file explicitly, for example:
+
+    icacls key.pem /inheritance:r /grant:r "SERVICE-USER:(R)" "Administrators:(R)"
+
+Replace `SERVICE-USER` with the dedicated service identity. Do not
+grant read access to `Users`, `Authenticated Users`, or `Everyone`.
+
 ## Startup sequence
 
 1. Provision the dedicated service identity and directories.
