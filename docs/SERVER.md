@@ -37,8 +37,11 @@ Optional:
 - NEXUSQ_SERVER_ADDR — TCP bind address, default 127.0.0.1:8443.
 - NEXUSQ_SERVER_RATE_LIMIT — maximum requests per client per 60-second window, default 60. Must be greater than zero.
 - NEXUSQ_SERVER_MAX_BODY_BYTES — maximum HTTP request body size, default 1048576 (1 MiB). Must be greater than zero.
+- NEXUSQ_TLS_CERT_FILE / NEXUSQ_TLS_KEY_FILE — PEM certificate chain and
+  private key for native hybrid TLS 1.3 termination (issue #236). Both
+  must be set together. TLS is off by default.
 - NEXUSQ_TRUSTED_TLS_TERMINATION=1 — required before binding a non-loopback
-  address. This explicitly declares that TLS/mTLS termination is performed by
+  address, unless native TLS is configured. This explicitly declares that TLS/mTLS termination is performed by
   a trusted deployment boundary.
 - RUST_LOG — tracing filter.
 
@@ -46,8 +49,39 @@ The server refuses to expose plaintext TCP remotely by accident. Invalid numeric
 
 ## Transport security
 
-Remote deployments must terminate TLS before traffic reaches the service.
-A non-loopback bind without NEXUSQ_TRUSTED_TLS_TERMINATION=1 is rejected.
+The server terminates hybrid TLS 1.3 natively when `NEXUSQ_TLS_CERT_FILE`
+and `NEXUSQ_TLS_KEY_FILE` are set (issue #236). The handshake offers
+`X25519MLKEM768` first, then `X25519`, `SECP256R1`, `SECP384R1`, so
+classical clients still connect. Only TLS 1.3 is accepted; TLS 1.2-only
+clients are refused when TLS is on. The certificate must use a classical
+signature algorithm (Ed25519, ECDSA P-256/P-384, or RSA-2048+); ML-DSA
+certificates are not accepted in v1, and ECDSA certificates on any other
+curve (P-521, secp256k1, ...) are rejected as well. The private key file
+must be readable only by the server owner. On Unix the server checks the
+file mode (0600/0400) and refuses to start otherwise; on Windows the
+server cannot verify file ACLs, so the operator must restrict the key
+file with ACLs (for example with `icacls`) to the service identity and
+administrators. The startup refusal for loose key permissions applies
+on Unix only. The server never logs key material.
+
+For local development, generate a self-signed Ed25519 certificate with:
+
+```sh
+openssl req -x509 -newkey ed25519 \
+  -keyout key.pem -out cert.pem -days 365 -nodes \
+  -subj "/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+chmod 600 key.pem
+```
+
+A non-loopback bind requires either native TLS or
+`NEXUSQ_TRUSTED_TLS_TERMINATION=1` (a trusted external TLS-terminating
+proxy); without either, startup is refused. TLS stays off by default:
+loopback deployments are unchanged (plain HTTP on loopback).
+
+The server reports its TLS state in `/health` / `/v1/health` (the `tls`
+object: `enabled`, `version`, `kx_groups`, and the leaf certificate
+SHA-256 fingerprint `cert_sha256`).
 
 The direct server currently implements bearer authentication. Native mTLS,
 signed-challenge authentication and Unix-domain-socket transport remain future

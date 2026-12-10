@@ -50,9 +50,14 @@ The safe default is loopback:
 
     NEXUSQ_SERVER_ADDR=127.0.0.1:8443
 
-For remote exposure, TLS/mTLS must terminate at a trusted boundary and the deployment must explicitly set NEXUSQ_TRUSTED_TLS_TERMINATION=1.
+For remote exposure, use either the server's native hybrid TLS 1.3
+termination (set `NEXUSQ_TLS_CERT_FILE` and `NEXUSQ_TLS_KEY_FILE`) or a
+trusted TLS/mTLS-terminating boundary with `NEXUSQ_TRUSTED_TLS_TERMINATION=1`.
 
-The NEXUS-Q server itself does not currently provide native TLS termination. Never use the trusted-termination flag merely to bypass the bind check.
+The server now provides native TLS termination (issue #236); the
+trusted-termination flag remains supported for deployments that terminate
+TLS at a proxy. Never use the trusted-termination flag merely to bypass
+the bind check.
 
 ## Permissions
 
@@ -68,6 +73,17 @@ A production deployment should use a dedicated service identity.
 
 The deployment must not make the vault, bearer token, or private-key material world-readable.
 
+On Unix the server enforces the private-key restriction itself: it
+refuses to start if the key file is readable by other users (mode
+0600/0400). On Windows there is no equivalent startup check — the
+server cannot inspect file ACLs — so the operator must restrict the
+key file explicitly, for example:
+
+    icacls key.pem /inheritance:r /grant:r "SERVICE-USER:(R)" "Administrators:(R)"
+
+Replace `SERVICE-USER` with the dedicated service identity. Do not
+grant read access to `Users`, `Authenticated Users`, or `Everyone`.
+
 ## Startup sequence
 
 1. Provision the dedicated service identity and directories.
@@ -78,7 +94,7 @@ The deployment must not make the vault, bearer token, or private-key material wo
 6. Start nexusq-server.
 7. Confirm /health and /readyz.
 8. Confirm /metrics is reachable only from the intended monitoring boundary.
-9. Put the service behind the trusted TLS boundary before allowing remote clients.
+9. Enable native TLS or put the service behind the trusted TLS boundary before allowing remote clients.
 
 ## Shutdown and recovery
 
