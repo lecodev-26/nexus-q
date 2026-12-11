@@ -16,7 +16,7 @@ The upstream license (Apache-2.0 OR MIT) is preserved; see `LICENSE-APACHE` and
 
 ```toml
 [dependencies]
-nexusq-ml-kem = "4.1.2"
+nexusq-ml-kem = "4.2.0"
 ```
 
 ## Features

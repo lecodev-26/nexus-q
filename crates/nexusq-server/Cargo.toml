@@ -43,4 +43,4 @@ rcgen = { version = "0.14", features = ["aws_lc_rs"] }
 # test client); axum-server brings it in as a transitive dependency for
 # the server itself, so it stays in the lock either way.
 tokio-rustls = { workspace = true }
-nexusq-x509 = { path = "../nexusq-x509", version = "4.1.2" }
+nexusq-x509 = { path = "../nexusq-x509", version = "4.2.0" }

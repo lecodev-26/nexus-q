@@ -21,7 +21,7 @@ Project links:
 
 ### Current engineering baseline
 
-The current workspace metadata declares Rust edition 2024, minimum Rust 1.88, workspace package version 4.1.2, and MIT OR Apache-2.0 licensing. The default cryptographic implementation path is RustCrypto. The optional native ML-KEM/ML-DSA backend is experimental and explicitly opt-in through Cargo features.
+The current workspace metadata declares Rust edition 2024, minimum Rust 1.88, workspace package version 4.2.0, and MIT OR Apache-2.0 licensing. The default cryptographic implementation path is RustCrypto. The optional native ML-KEM/ML-DSA backend is experimental and explicitly opt-in through Cargo features.
 
 Do not infer that every package, binding, published artifact, target platform, or registry package has identical maturity or release provenance. Check package-specific documentation and release evidence before making compatibility or provenance claims.
 
