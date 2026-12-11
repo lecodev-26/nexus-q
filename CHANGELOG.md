@@ -1,11 +1,12 @@
 # Changelog
 
-## v4.2.0 — Hybrid TLS and classical-crypto inventory (in preparation)
+## v4.2.0 — Hybrid TLS and classical-crypto inventory (2026-12-11)
 
-Status: release preparation. This section describes the changes accumulated
-since v4.1.2; v4.2.0 is not published until the annotated tag, GitHub Release
-and crates.io publication are explicitly authorized and completed. No
-production-readiness claim, no FIPS validation, external audit pending.
+Status: published GitHub release from annotated tag `v4.2.0` at commit
+`84006bda4e86dce207863e0536aa37763c4333db`. This section describes the
+changes accumulated since v4.1.2. crates.io publication of the 4.2.0
+crates is a separate subsequent step. No production-readiness claim, no
+FIPS validation, external audit pending.
 
 ### Added
 

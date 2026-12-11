@@ -2,7 +2,7 @@
 
 ## Supported security line
 
-**Policy approved and last reviewed: 2026-11-14.** Only the latest published stable NEXUS-Q release is supported for security fixes. As of this review, that release is **v4.1.2** (the current v4.1.x release). Earlier patches and development snapshots are not independently supported. The v4.2.x line is not supported until a v4.2.x stable release is published; when a newer stable release is published, it becomes the supported release line.
+**Policy approved and last reviewed: 2026-11-14.** Only the latest published stable NEXUS-Q release is supported for security fixes. As of this review, that release is **v4.2.0** (the current v4.2.x release). Earlier patches and development snapshots are not independently supported; when a newer stable release is published, it becomes the supported release line.
 
 Security fixes are developed against the active engineering baseline. Backports to an older release are considered case by case, based on security impact, compatibility, and the risk of introducing regressions; there is no automatic backport commitment. Any maintenance of an older line must be explicitly announced by the maintainers.
 

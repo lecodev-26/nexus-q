@@ -1,14 +1,13 @@
-# NEXUS-Q Release Documentation — v4.2.0 Preparation and Release History
+# NEXUS-Q Release Documentation — v4.2.0 and Release History
 
-> **Status:** v4.2.0 is in preparation and is **not published yet**. The
-> current published GitHub release remains v4.1.2 (verified 2026-10-28).
-> Public status boundary is unchanged: **no production-readiness claim, no
-> FIPS validation, external audit pending.** Registry publication is tracked
-> package by package; a source manifest at version 4.2.0 is not proof that
-> any crate has been published. This document becomes the v4.2.0 release
-> notes only when the annotated tag, GitHub Release and crates.io
-> publication are explicitly authorized and completed; the status line
-> above must be updated with the verified evidence at that point.
+> **Status:** v4.2.0 is the current published GitHub release
+> (2026-12-11), from annotated tag `v4.2.0` at commit
+> `84006bda4e86dce207863e0536aa37763c4333db`. Public status boundary is
+> unchanged: **no production-readiness claim, no FIPS validation,
+> external audit pending.** crates.io publication of the 4.2.0 crates is
+> a separate subsequent step and is tracked package by package; a source
+> manifest at version 4.2.0 is not proof that any crate has been
+> published to a registry.
 
 ## v4.2.0 — Hybrid TLS and classical-crypto inventory
 
