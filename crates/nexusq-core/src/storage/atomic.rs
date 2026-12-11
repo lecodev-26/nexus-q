@@ -1,6 +1,6 @@
 //! Platform-specific atomic file replacement helpers.
 
-#[cfg(not(windows))]
+#[cfg(any(not(windows), test))]
 use std::fs;
 use std::io;
 use std::path::Path;
