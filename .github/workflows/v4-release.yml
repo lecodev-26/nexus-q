@@ -268,6 +268,17 @@ jobs:
           test -s release/SHA256SUMS
           python3 -c 'import json; m=json.load(open("release/release-manifest.json")); names={x["name"] for x in m["assets"]}; assert not any("sdk-runtime" in n for n in names), names; print(f"Manifest covers {len(names)} payload files; no SDK runtimes distributed")'
           echo "Dry-run passed. No attestation or GitHub Release was created."
+      - name: Upload complete dry-run evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexusq-v4.2.0-dry-run-evidence
+          path: |
+            release/nexusq-v4.2.0-x86_64-unknown-linux-gnu.tar.gz
+            release/nexusq-v4.2.0-sbom.cdx.json
+            release/release-manifest.json
+            release/nexusq-v4.2.0-provenance.json
+            release/SHA256SUMS
+          if-no-files-found: error
 
   platform-gate:
     name: ${{ matrix.os }} release build
