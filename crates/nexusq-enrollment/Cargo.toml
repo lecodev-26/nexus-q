@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-enrollment"
+keywords = ["post-quantum", "acme", "est", "enrollment", "pki"]
+categories = ["cryptography", "network-programming"]
 repository.workspace = true
 description = "Policy-driven PQC certificate enrollment with EST and ACME support"
 

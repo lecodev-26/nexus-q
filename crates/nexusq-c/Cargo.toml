@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-c"
+readme = "README.md"
+keywords = ["post-quantum", "cryptography", "ffi", "c-abi", "pqc"]
+categories = ["cryptography", "api-bindings"]
 repository.workspace = true
 
 [lib]

@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-inventory"
+readme = "README.md"
+keywords = ["cryptography", "inventory", "migration", "tls", "discovery"]
+categories = ["cryptography", "command-line-utilities"]
 repository.workspace = true
 
 [dependencies]

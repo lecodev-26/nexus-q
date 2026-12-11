@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-xks-proxy"
+keywords = ["aws", "kms", "xks", "post-quantum", "proxy"]
+categories = ["cryptography", "network-programming"]
 repository.workspace = true
 
 [dependencies]

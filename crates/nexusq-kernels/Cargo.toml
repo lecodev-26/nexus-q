@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-kernels"
+keywords = ["post-quantum", "cryptography", "ml-kem", "ml-dsa", "kernels"]
+categories = ["cryptography", "no-std"]
 repository.workspace = true
 
 [features]
