@@ -314,7 +314,7 @@ h1 em,h2 em{color:var(--acc)}
 <body>
 <nav><div class="wrap">
 <a class="logo notranslate" translate="no" href="#top"><img src="/nexus-q-logo-64.webp" alt="" width="30" height="30">NEXUS-Q</a>
-<div class="links" id="menu"><a href="#overview">Overview</a><a href="#release">v4.1.2 release</a><a href="/news">News</a><a href="/playground/">Playground</a><a href="/apps">Apps</a><a href="#how">How it works</a><a href="/architecture">Architecture</a><a href="#crypto">Crypto</a><a href="#packages">Packages</a><a href="#benchmarks">Benchmarks</a><a href="/benchmarks">Benchmark lab</a><a href="#versions">Versions</a><a href="#quickstart">Quick start</a><a href="#docs">Documentation</a><a href="/community">Community</a><a href="/contributors">Contributors</a><a href="#faq">FAQ</a></div>
+<div class="links" id="menu"><a href="#overview">Overview</a><a href="#release">v4.2.0 release</a><a href="/news">News</a><a href="/playground/">Playground</a><a href="/apps">Apps</a><a href="#how">How it works</a><a href="/architecture">Architecture</a><a href="#crypto">Crypto</a><a href="#packages">Packages</a><a href="#benchmarks">Benchmarks</a><a href="/benchmarks">Benchmark lab</a><a href="#versions">Versions</a><a href="#quickstart">Quick start</a><a href="#docs">Documentation</a><a href="/community">Community</a><a href="/contributors">Contributors</a><a href="#faq">FAQ</a></div>
 <div class="navr"><div class="theme-picker" role="group" aria-label="Choose color theme"><button class="theme-choice" id="theme-light" type="button" aria-pressed="false" title="Use light mode">☀ Light</button><button class="theme-choice" id="theme-dark" type="button" aria-pressed="false" title="Use dark mode">☾ Dark</button></div><a class="btn p" href="https://github.com/lecodev-26/nexus-q" target="_blank" rel="noopener">GitHub</a><button class="mb" id="mb" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
 </div></nav>
 
@@ -322,9 +322,9 @@ h1 em,h2 em{color:var(--acc)}
 <canvas id="cv" aria-hidden="true"></canvas>
 <div class="wrap">
 <img class="brand-banner" src="/assets/brand/nexus-q-banner-animado.svg" alt="NEXUS-Q — post-quantum cryptographic security engine" width="1200" height="630" fetchpriority="high" decoding="async">
-<span class="chip"><b></b>v4.1.2 release · Oct 22, 2026 · independent audit not claimed</span>
+<span class="chip"><b></b>v4.2.0 release · Dec 11, 2026 · independent audit not claimed</span>
 <h1 class="d">Post-quantum security, <em>built in the open.</em></h1>
-<p class="lead">NEXUS-Q is a Rust cryptographic engine for protecting <strong>data, keys and identities</strong> with ML-KEM, ML-DSA, a tamper-evident audit log and a growing PKI/SDK ecosystem. Version 4.1.2 adds certificate lifecycle, signing, timestamping, runtime and high-availability capabilities—with security limitations stated explicitly.</p>
+<p class="lead">NEXUS-Q is a Rust cryptographic engine for protecting <strong>data, keys and identities</strong> with ML-KEM, ML-DSA, a tamper-evident audit log and a growing PKI/SDK ecosystem. Version 4.2.0 adds native hybrid TLS 1.3 and classical-cryptography inventory for migration planning—with security limitations stated explicitly.</p>
 <p class="aud"><strong>Built for</strong> developers and teams who embed cryptography in applications and servers that must protect secrets for the long term.</p>
 <p class="by">Maintained by <a class="lk" href="https://github.com/lecodev-26" target="_blank" rel="noopener">lecodev-26</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/graphs/contributors" target="_blank" rel="noopener">contributors</a></p>
 <div class="cta"><a class="btn p" href="#quickstart">Quick start</a><a class="btn" href="https://github.com/lecodev-26/nexus-q" target="_blank" rel="noopener">View repository</a><a class="btn" href="https://github.com/lecodev-26/nexus-q/releases/latest" target="_blank" rel="noopener">Latest release</a><a class="btn" href="/community">Community</a><a class="btn" href="https://ko-fi.com/nexusq" target="_blank" rel="noopener">Support</a></div>
@@ -337,8 +337,8 @@ h1 em,h2 em{color:var(--acc)}
     <img src="https://cdn.simpleicons.org/telegram/26A5E4" alt="" width="30" height="30" loading="lazy"><span><strong>Telegram</strong><small>Join the group ↗</small></span>
   </a>
 </div>
-<div class="stats"><div><b>4.1.2</b><span>GitHub release · release designation</span></div><div><b>241</b><span>normalized Arena measurements in the v4.1.0 benchmark record</span></div>
-<div><b>Success</b><span>tag-gated v4.1.2 release workflow on exact commit</span></div><div><b>Opt-in</b><span>native backend is experimental; normal production paths default to RustCrypto</span></div></div>
+<div class="stats"><div><b>4.2.0</b><span>GitHub release · release designation</span></div><div><b>241</b><span>normalized Arena measurements in the v4.1.0 benchmark record</span></div>
+<div><b>Success</b><span>tag-gated v4.2.0 release workflow on exact commit</span></div><div><b>Opt-in</b><span>native backend is experimental; normal production paths default to RustCrypto</span></div></div>
 </div>
 </header>
 <main id="main">
@@ -370,7 +370,7 @@ loadRepo();
 
 <section id="release"><div class="wrap">
 <div class="eyebrow rv">/ latest release · 2026-10-22</div>
-<h2 class="d rv">v4.1.2 release: what changed</h2>
+<h2 class="d rv">v4.2.0 release: what changed</h2>
 <p class="sec-lead rv">The GitHub release <a class="lk" href="https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2" target="_blank" rel="noopener">NEXUS-Q v4.1.2</a> consolidates the 4.1.2 development cycle across the Rust core, PKI, signing, Rust crates and native runtime distribution. It is a published release—not a claim of independent certification or production readiness.</p>
 <div class="grid g3">
 <div class="card rv"><h3>Post-quantum PKI</h3><p>PQC X.509 certificate issuance, OCSP responses and CRL publication, plus ACME, EST and CMPv2 enrollment workflows.</p></div>
@@ -378,9 +378,9 @@ loadRepo();
 <div class="card rv"><h3>Availability and administration</h3><p>Tenant-scoped CA/OCSP replication and recovery, role-based access control, encrypted backups and audit logging.</p></div>
 <div class="card rv"><h3>Rust ecosystem and native interfaces</h3><p>Rust is the sole active development ecosystem for the core, libraries, CLI, server and routine crate releases. C ABI/C++ remain available for native interoperability; other language bindings are historical and in Maintenance Mode.</p></div>
 <div class="card rv"><h3>v4.1.2 release evidence</h3><p>The tag-gated workflow completed successfully on commit <code>8735e553</code>: the release gate, cross-platform builds, historical binding smoke checks, reproducible packaging, runtime artifacts, provenance, checksums, artifact attestation and GitHub release publication passed. Automated checks cover tested configurations; they do not prove that vulnerabilities are absent.</p><p style="margin-top:10px"><a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/40598965703" target="_blank" rel="noopener">v4.1.2 release workflow</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/40458251043" target="_blank" rel="noopener">Rust 1.88 MSRV CI</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2" target="_blank" rel="noopener">Published release</a></p></div>
-<div class="card n rv"><h3>Historical v4.1.1 provenance caveat</h3><p>The historical v4.1.1 tag moved to current <code>main</code>, but <code>nexusq-v4.1.1-provenance.json</code> and the previously published release assets still identify commit <code>5dd564d</code>. Do not assume the mutable tag and those historical assets describe the same source snapshot.</p><p style="margin-top:10px"><a class="lk" href="https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.1" target="_blank" rel="noopener">Review historical release assets</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/README.md" target="_blank" rel="noopener">Full project status in README</a></p></div>
+<div class="card n rv"><h3>Historical v4.1.1 provenance caveat</h3><p>The historical v4.1.1 tag moved to current <code>main</code>, but <code>nexusq-v4.1.1-provenance.json</code> and the previously published release assets still identify commit <code>5dd564d</code>. Do not assume the mutable tag and those historical assets describe the same source snapshot.</p><p style="margin-top:10px"><a class="lk" href="https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.1" target="_blank" rel="noopener">Review historical release assets</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/README.md" target="_blank" rel="noopener">Full project status in README</a></p></div>
 </div>
-<p class="sec-lead rv" style="margin-top:24px">Security status: no independent external audit, FIPS 140-3 validation, formal verification or blanket production-readiness claim is made. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default for normal production call paths. <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/V4_RELEASE.md" target="_blank" rel="noopener">Release notes</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/NATIVE_RUNTIME_PACKAGING.md" target="_blank" rel="noopener">Native runtime packaging</a>.</p>
+<p class="sec-lead rv" style="margin-top:24px">Security status: no independent external audit, FIPS 140-3 validation, formal verification or blanket production-readiness claim is made. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default for normal production call paths. <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/V4_RELEASE.md" target="_blank" rel="noopener">Release notes</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/NATIVE_RUNTIME_PACKAGING.md" target="_blank" rel="noopener">Native runtime packaging</a>.</p>
 </div></section>
 
 <section id="overview"><div class="wrap">
@@ -464,7 +464,7 @@ loadRepo();
 <tr><td>KEM</td><td>Post-quantum key encapsulation</td><td>ML-KEM-768 and ML-KEM-1024, hybrid with X25519</td></tr>
 <tr><td>Signatures</td><td>Authenticity and non-repudiation</td><td>Ed25519, ML-DSA-65, SLH-DSA-SHAKE-128f</td></tr>
 </table></div>
-<p class="sec-lead rv" style="margin-top:22px">Planned algorithms are never described as available until they are implemented and tested. The reference document is <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/CRYPTOGRAPHY.md" target="_blank" rel="noopener">docs/CRYPTOGRAPHY.md</a>.</p>
+<p class="sec-lead rv" style="margin-top:22px">Planned algorithms are never described as available until they are implemented and tested. The reference document is <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/CRYPTOGRAPHY.md" target="_blank" rel="noopener">docs/CRYPTOGRAPHY.md</a>.</p>
 </div></section>
 
 <section id="benchmarks"><div class="wrap">
@@ -494,14 +494,14 @@ loadRepo();
 <div class="bench-axis"><span>0</span><span>25</span><span>50</span><span>75</span><span>100 µs</span></div>
 <p class="bench-caption">Visual comparison of the recorded median latency. Exact median/p95 values and methodology remain available in <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md</a>.</p>
 </div>
-<div class="panel rv" style="margin-top:22px"><h3 style="margin-bottom:8px">Issue #23 — local final-gate diagnostic (Oct 21, 2026)</h3><p class="cap">Separate from the official v4.1.0 hosted AMD EPYC benchmark above. On an Intel Core i3-N305 Linux host in powersave mode, the owner-accepted local matched-RNG comparison beat or matched the best eligible comparator on median and p95 for 6 of 9 operations. Three residual gaps remain accepted: ML-DSA-65 signing (1.063× median / 1.115× p95), ML-KEM-1024 keygen (1.021× / 1.020×) and ML-KEM-768 keygen (1.015× / 1.013×). These local results are not hosted CI evidence and do not replace the official 1.5× gate.</p><p><a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/performance/ISSUE_23_FINAL_GATE_AUDIT_2026-10-21.md" target="_blank" rel="noopener">Read full report, methodology and historical decisions</a></p></div>
-<div class="note rv"><b>Important scope note.</b> The native backend is experimental and opt-in only. The default <code>nexusq-core</code> build, CLI, server and SDK production call paths continue to use RustCrypto. The 1.5× gate is a performance gate, not a security audit or certification. Independent external audit remains pending. <a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/39186079459" target="_blank" rel="noopener">Official Arena run (241 measurements)</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/39182674176" target="_blank" rel="noopener">Production-path gate</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/performance/NATIVE_BACKEND_FEATURE.md" target="_blank" rel="noopener">Feature and scope documentation</a>.</div>
+<div class="panel rv" style="margin-top:22px"><h3 style="margin-bottom:8px">Issue #23 — local final-gate diagnostic (Oct 21, 2026)</h3><p class="cap">Separate from the official v4.1.0 hosted AMD EPYC benchmark above. On an Intel Core i3-N305 Linux host in powersave mode, the owner-accepted local matched-RNG comparison beat or matched the best eligible comparator on median and p95 for 6 of 9 operations. Three residual gaps remain accepted: ML-DSA-65 signing (1.063× median / 1.115× p95), ML-KEM-1024 keygen (1.021× / 1.020×) and ML-KEM-768 keygen (1.015× / 1.013×). These local results are not hosted CI evidence and do not replace the official 1.5× gate.</p><p><a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/performance/ISSUE_23_FINAL_GATE_AUDIT_2026-10-21.md" target="_blank" rel="noopener">Read full report, methodology and historical decisions</a></p></div>
+<div class="note rv"><b>Important scope note.</b> The native backend is experimental and opt-in only. The default <code>nexusq-core</code> build, CLI, server and SDK production call paths continue to use RustCrypto. The 1.5× gate is a performance gate, not a security audit or certification. Independent external audit remains pending. <a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/39186079459" target="_blank" rel="noopener">Official Arena run (241 measurements)</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/actions/runs/39182674176" target="_blank" rel="noopener">Production-path gate</a> · <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/performance/NATIVE_BACKEND_FEATURE.md" target="_blank" rel="noopener">Feature and scope documentation</a>.</div>
 </div></section>
 
 <section id="versions"><div class="wrap">
 <div class="eyebrow rv">/ versions & roadmap</div>
 <h2 class="d rv">Current stable line and engineering history</h2>
-<p class="sec-lead rv">V1, V2 and V3 remain historical engineering baselines. v4.1.2 is the latest published GitHub release; v4.1.0 retains the official benchmark record described above. The historical v4.1.1 tag and its existing assets have a documented provenance mismatch. The current v4.1.2 release does not imply an independent audit, certification or production readiness.</p>
+<p class="sec-lead rv">V1, V2 and V3 remain historical engineering baselines. v4.2.0 is the latest published GitHub release; v4.1.0 retains the official benchmark record described above. The historical v4.1.1 tag and its existing assets have a documented provenance mismatch. The current v4.2.0 release does not imply an independent audit, certification or production readiness.</p>
 <div class="tl">
 <div class="ver rv"><span class="tag">v1.0.0 · Oct 7, 2026</span><h3>V1</h3><p>The frozen engineering baseline: crypto core, vault, keys, identities, policy, audit log, CLI, server and SDKs. Its Arena result showed NEXUS-Q slower than the fastest implementations, which became the main target.</p><span class="st">Frozen</span></div>
 <div class="ver rv"><span class="tag">v2.0.0 · Oct 8, 2026</span><h3>V2</h3><p>Correctness, interoperability, security fuzzing, backend strategy and release gates. The final record claims no performance improvement over V1, and the performance question stayed open.</p><span class="st">Frozen on nexusqv2</span></div>
@@ -533,7 +533,7 @@ loadRepo();
 <li>Hardware isolation from the default software backend</li>
 <li>Performance leadership</li></ul></div>
 </div>
-<p class="sec-lead rv" style="margin-top:24px">Found a vulnerability? Report it privately through GitHub Security Advisories, not a public issue. See <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a>.</p>
+<p class="sec-lead rv" style="margin-top:24px">Found a vulnerability? Report it privately through GitHub Security Advisories, not a public issue. See <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a>.</p>
 </div></section>
 
 <section id="quickstart"><div class="wrap">
@@ -561,7 +561,7 @@ cargo build --workspace --release</pre></div>
 ./target/release/nexusq data decrypt ./example.nqv \
   ./secret.txt.nqx ./secret.out</pre></div></div>
 </div>
-<p class="sec-lead rv" style="margin-top:14px">Prefer <code>--password-file</code> over typing a password on the command line, and never commit that file. The full command list is in the <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/user/CLI.md" target="_blank" rel="noopener">CLI guide</a>. Server setup is in <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/SERVER.md" target="_blank" rel="noopener">docs/SERVER.md</a>.</p>
+<p class="sec-lead rv" style="margin-top:14px">Prefer <code>--password-file</code> over typing a password on the command line, and never commit that file. The full command list is in the <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/user/CLI.md" target="_blank" rel="noopener">CLI guide</a>. Server setup is in <a class="lk" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/SERVER.md" target="_blank" rel="noopener">docs/SERVER.md</a>.</p>
 </div></section>
 
 <section id="contribute"><div class="wrap">
@@ -578,17 +578,17 @@ cargo build --workspace --release</pre></div>
 <div class="grid g3 docs">
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/main/docs/user/README.md" target="_blank" rel="noopener">User guide<span>start here</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/main/docs/user/INSTALLATION.md" target="_blank" rel="noopener">Installation<span>packages and source build</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/user/GETTING_STARTED.md" target="_blank" rel="noopener">Getting started<span>first steps</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/user/TROUBLESHOOTING.md" target="_blank" rel="noopener">Troubleshooting<span>diagnose common problems</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/API.md" target="_blank" rel="noopener">API reference<span>interfaces and contracts</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/CROSS_COMPILE.md" target="_blank" rel="noopener">Cross-compilation<span>build for other targets</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/user/GETTING_STARTED.md" target="_blank" rel="noopener">Getting started<span>first steps</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/user/TROUBLESHOOTING.md" target="_blank" rel="noopener">Troubleshooting<span>diagnose common problems</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/API.md" target="_blank" rel="noopener">API reference<span>interfaces and contracts</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/CROSS_COMPILE.md" target="_blank" rel="noopener">Cross-compilation<span>build for other targets</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture<span>system design</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/THREAT_MODEL.md" target="_blank" rel="noopener">Threat model<span>what we defend against</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/CRYPTOGRAPHY.md" target="_blank" rel="noopener">Cryptography<span>algorithms and rules</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/KEY_MANAGEMENT.md" target="_blank" rel="noopener">Key management<span>lifecycle</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/SECURITY_MODEL.md" target="_blank" rel="noopener">Security model<span>guarantees</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/STORAGE.md" target="_blank" rel="noopener">Storage<span>persistent formats</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/POLICY.md" target="_blank" rel="noopener">Policy<span>access control</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/THREAT_MODEL.md" target="_blank" rel="noopener">Threat model<span>what we defend against</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/CRYPTOGRAPHY.md" target="_blank" rel="noopener">Cryptography<span>algorithms and rules</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/KEY_MANAGEMENT.md" target="_blank" rel="noopener">Key management<span>lifecycle</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/SECURITY_MODEL.md" target="_blank" rel="noopener">Security model<span>guarantees</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/STORAGE.md" target="_blank" rel="noopener">Storage<span>persistent formats</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/POLICY.md" target="_blank" rel="noopener">Policy<span>access control</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/main/docs/user/SDK.md" target="_blank" rel="noopener">SDK and native interface guide<span>Rust, C ABI and historical bindings</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/main/docs/legacy-bindings/README.md" target="_blank" rel="noopener">Legacy bindings policy<span>Maintenance Mode inventory and scope</span></a>
 <p class="sec-lead rv">Historical language binding source links below are retained for existing users. These integrations are in Maintenance Mode, are not part of routine releases and are not recommended for new production deployments. Rust remains the sole active ecosystem.</p>
@@ -601,19 +601,19 @@ cargo build --workspace --release</pre></div>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/tree/main/bindings/go" target="_blank" rel="noopener">Go binding · Maintenance Mode<span>separate v0.1.0 version</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/tree/main/bindings/php" target="_blank" rel="noopener">PHP binding · Maintenance Mode<span>FFI runtime</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/tree/main/bindings/ruby" target="_blank" rel="noopener">Ruby binding · Maintenance Mode<span>FFI runtime</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/DEPLOYMENT.md" target="_blank" rel="noopener">Deployment<span>running the server</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/SERVER.md" target="_blank" rel="noopener">HTTP server<span>configuration and operations</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/NATIVE_RUNTIME_PACKAGING.md" target="_blank" rel="noopener">Native runtime packaging<span>ABI and platform limits</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/SECURE_BOOT.md" target="_blank" rel="noopener">Secure boot<span>measured boot design</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/ci-pipeline.md" target="_blank" rel="noopener">CI pipeline<span>workflow phases and gates</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/DEPLOYMENT.md" target="_blank" rel="noopener">Deployment<span>running the server</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/SERVER.md" target="_blank" rel="noopener">HTTP server<span>configuration and operations</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/NATIVE_RUNTIME_PACKAGING.md" target="_blank" rel="noopener">Native runtime packaging<span>ABI and platform limits</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/SECURE_BOOT.md" target="_blank" rel="noopener">Secure boot<span>measured boot design</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/ci-pipeline.md" target="_blank" rel="noopener">CI pipeline<span>workflow phases and gates</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/tree/v4.1.2/docs/adr" target="_blank" rel="noopener">Architecture decisions<span>ADRs 0001–0004</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/tree/v4.1.2/docs/security" target="_blank" rel="noopener">Security assessments<span>issues #70–#71 and follow-ups</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/COMMERCIAL_READINESS.md" target="_blank" rel="noopener">Commercial readiness<span>deployment and release gaps</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/ROADMAP.md" target="_blank" rel="noopener">Project roadmap<span>phases and priorities</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/COMMERCIAL_READINESS.md" target="_blank" rel="noopener">Commercial readiness<span>deployment and release gaps</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/ROADMAP.md" target="_blank" rel="noopener">Project roadmap<span>phases and priorities</span></a>
 <a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/BENCHMARKS.md" target="_blank" rel="noopener">Benchmarks<span>raw numbers and methodology</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/performance/ISSUE_23_FINAL_GATE_AUDIT_2026-10-21.md" target="_blank" rel="noopener">Issue #23 final audit<span>local results and residual gaps</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/V4_RELEASE.md" target="_blank" rel="noopener">Release notes<span>scope and release caveats</span></a>
-<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.1.2/docs/V3_V4_ROADMAP.md" target="_blank" rel="noopener">V3 and V4 status<span>version history and current boundaries</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/performance/ISSUE_23_FINAL_GATE_AUDIT_2026-10-21.md" target="_blank" rel="noopener">Issue #23 final audit<span>local results and residual gaps</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/V4_RELEASE.md" target="_blank" rel="noopener">Release notes<span>scope and release caveats</span></a>
+<a class="rv" href="https://github.com/lecodev-26/nexus-q/blob/v4.2.0/docs/V3_V4_ROADMAP.md" target="_blank" rel="noopener">V3 and V4 status<span>version history and current boundaries</span></a>
 </div>
 </div></section>
 

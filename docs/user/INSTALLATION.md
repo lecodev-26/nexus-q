@@ -1,19 +1,19 @@
 # Installation
 
-NEXUS-Q v4.1.2 is the current published release. This matrix was checked on 2026-10-28. Registry availability is not proof that every package was built from the same Git commit; release provenance and artifact hashes are documented in `docs/V4_RELEASE.md`. The v4.1.1 tag/provenance caveat is historical.
+NEXUS-Q v4.2.0 is the current published release. This matrix was checked on 2026-12-11. crates.io publication of the 4.2.0 crates is a separate subsequent step; until it completes, Cargo commands below resolve to previously published versions. Registry availability is not proof that every package was built from the same Git commit; release provenance and artifact hashes are documented in `docs/V4_RELEASE.md`. The v4.1.1 tag/provenance caveat is historical.
 
 ## Supported installation paths
 
 | Component | Install |
 |---|---|
-| Rust library (all-in-one metacrate) | `cargo add nexusq@4.1.2` — [crates.io](https://crates.io/crates/nexusq) |
-| Rust library (core only) | `cargo add nexusq-core@4.1.2` — [crates.io](https://crates.io/crates/nexusq-core) |
-| Rust kernels | `cargo add nexusq-kernels@4.1.2` — [crates.io](https://crates.io/crates/nexusq-kernels) |
-| Rust ML-KEM | `cargo add nexusq-ml-kem@4.1.2` — [crates.io](https://crates.io/crates/nexusq-ml-kem) |
-| Rust ML-DSA | `cargo add nexusq-ml-dsa@4.1.2` — [crates.io](https://crates.io/crates/nexusq-ml-dsa) |
-| Rust CLI | `cargo install nexusq-cli --version 4.1.2` — [crates.io](https://crates.io/crates/nexusq-cli) |
-| Rust server | `cargo install nexusq-server --version 4.1.2` — [crates.io](https://crates.io/crates/nexusq-server) |
-| C ABI | Build `nexusq-c` from source or use the versioned native runtime assets attached to the [GitHub release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2). |
+| Rust library (all-in-one metacrate) | `cargo add nexusq@4.2.0` — [crates.io](https://crates.io/crates/nexusq) |
+| Rust library (core only) | `cargo add nexusq-core@4.2.0` — [crates.io](https://crates.io/crates/nexusq-core) |
+| Rust kernels | `cargo add nexusq-kernels@4.2.0` — [crates.io](https://crates.io/crates/nexusq-kernels) |
+| Rust ML-KEM | `cargo add nexusq-ml-kem@4.2.0` — [crates.io](https://crates.io/crates/nexusq-ml-kem) |
+| Rust ML-DSA | `cargo add nexusq-ml-dsa@4.2.0` — [crates.io](https://crates.io/crates/nexusq-ml-dsa) |
+| Rust CLI | `cargo install nexusq-cli --version 4.2.0` — [crates.io](https://crates.io/crates/nexusq-cli) |
+| Rust server | `cargo install nexusq-server --version 4.2.0` — [crates.io](https://crates.io/crates/nexusq-server) |
+| C ABI | Build `nexusq-c` from source; no prebuilt SDK runtime binaries are distributed with the [v4.2.0 GitHub release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.2.0). |
 
 The `nexusq` metacrate groups the published Rust library crates (`nexusq-core`, `nexusq-kernels`, `nexusq-ml-kem`, `nexusq-ml-dsa`) so a single `cargo add nexusq` pulls them all in; prefer individual crates for a minimal dependency tree. The Rust CLI and server are independently installable.
 
@@ -25,7 +25,7 @@ Previously published packages for Python, Go, Java, Kotlin, PHP, Ruby, TypeScrip
 
 Requirements:
 
-- Rust 1.88 or newer for v4.1.2 (`rust-version = "1.88"` in the release-tag `Cargo.toml`). The Rust 1.88.0 MSRV pipeline passed on the exact release commit: [CI run 40458251043](https://github.com/lecodev-26/nexus-q/actions/runs/40458251043).
+- Rust 1.88 or newer for v4.2.0 (`rust-version = "1.88"` in the release-tag `Cargo.toml`). The Rust 1.88.0 MSRV pipeline passed on the exact release commit: [CI run 40458251043](https://github.com/lecodev-26/nexus-q/actions/runs/40458251043).
 - Git.
 
 Build:
@@ -71,10 +71,11 @@ Before starting the server:
 Docker, systemd, .deb and .rpm packaging are not required by the current deployment boundary. Historical language-binding packages are not part of routine releases.
 
 
-The reproducible [GitHub v4.1.2 release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2) includes versioned C ABI runtime archives and
-direct per-platform assets, each with `include/nexusq.h` and the matching library
-(`lib/libnexusq.so`, `lib/libnexusq.dylib`, or `lib/nexusq.dll`). These ordinary
-SDK artifacts use the default RustCrypto provider. The separate native-backend
-CI artifacts are experimental and are not substituted into ordinary SDK packages.
-See [native runtime packaging](../NATIVE_RUNTIME_PACKAGING.md) for exact targets,
-ABI/libc limits, download behavior, and remaining platform limitations.
+The reproducible [GitHub v4.2.0 release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.2.0) provides the Linux tarball
+(`bin/nexusq`, `bin/nexusq-server`, `lib/libnexusq.so`, `include/nexusq.h`),
+a CycloneDX SBOM, release manifest, provenance and SHA256SUMS, with build
+provenance attestation. No prebuilt SDK runtime binaries are distributed
+with v4.2.0: the language SDKs are in Maintenance Mode and the Rust crates
+are installed with Cargo. Historical v4.1.2 runtime archives remain on
+that release. See [native runtime packaging](../NATIVE_RUNTIME_PACKAGING.md)
+for the historical packaging record.

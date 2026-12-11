@@ -19,9 +19,9 @@
 
 </div>
 
-> **Current project status (checked 2026-10-28):** NEXUS-Q v4.1.2 is the current release. Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending. Registry availability and release provenance are documented separately. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default path.
+> **Current project status (checked 2026-12-11):** NEXUS-Q v4.2.0 is the current release. Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending. Registry availability and release provenance are documented separately. The native ML-KEM/ML-DSA backend remains experimental and opt-in; RustCrypto remains the default path.
 
-> **v4.1.2 release status (2026-10-28):** **Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending.** The release evidence and limitations are documented in `docs/V4_RELEASE.md`; registry availability is not proof of build provenance for every ecosystem package.
+> **v4.2.0 release status (2026-12-11):** **Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending.** The release evidence and limitations are documented in `docs/V4_RELEASE.md`; registry availability is not proof of build provenance for every ecosystem package.
 
 ## Quick navigation
 
@@ -354,7 +354,8 @@ These are single-runner CI measurements on an AMD EPYC 7763 hosted runner, not u
 
 | Line | Reference | Current meaning | Status |
 |---|---|---|---|
-| V4.1.2 | [Current published release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2) | Audit-Ready Release. No production-readiness claim, no FIPS validation, external audit pending. | **Current release** |
+| V4.2.0 | [Current published release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.2.0) | Hybrid TLS 1.3 and classical-cryptography inventory. No production-readiness claim, no FIPS validation, external audit pending. | **Current release** |
+| V4.1.2 | [Previous release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2) | Audit-Ready Release. | Historical |
 | V4.1.1 (historical) | [`v4.1.1`](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.1) | Historical release; registry availability and provenance have known limitations | **Historical; independent external audit remains open** |
 | V4.1 | [`v4.1.0`](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.0) · `main` | Previous stable line release: opt-in native-backend production-path wiring | Historical release; independent external audit remains pending (Phase 21) |
 | V4 | [`v4-engineering-2026-10-16`](https://github.com/lecodev-26/nexus-q/tree/v4-engineering-2026-10-16) · `nexusqv4` | Experimental native backend and performance work | Engineering snapshot (pre-release) |
@@ -420,17 +421,17 @@ The generated archive contains the CLI, server, non-secret configuration example
 
 ## Installation
 
-NEXUS-Q v4.1.2 is the current published Rust release. Rust is the sole actively maintained development and release ecosystem. Registry availability is not proof of build provenance; see [`docs/V4_RELEASE.md`](docs/V4_RELEASE.md) for release evidence and limitations.
+NEXUS-Q v4.2.0 is the current published Rust release. crates.io publication of the 4.2.0 crates is a separate, subsequent step; until it completes, the commands below resolve to the previously published versions, and the GitHub release provides the Linux tarball. Rust is the sole actively maintained development and release ecosystem. Registry availability is not proof of build provenance; see [`docs/V4_RELEASE.md`](docs/V4_RELEASE.md) for release evidence and limitations.
 
 | Rust component | Install |
 |---|---|
-| Main library (all-in-one) | `cargo add nexusq@4.1.2` — [crates.io](https://crates.io/crates/nexusq) |
-| Core library | `cargo add nexusq-core@4.1.2` — [crates.io](https://crates.io/crates/nexusq-core) |
-| ML-KEM | `cargo add nexusq-ml-kem@4.1.2` — [crates.io](https://crates.io/crates/nexusq-ml-kem) |
-| ML-DSA | `cargo add nexusq-ml-dsa@4.1.2` — [crates.io](https://crates.io/crates/nexusq-ml-dsa) |
-| CLI | `cargo install nexusq-cli --version 4.1.2` — [crates.io](https://crates.io/crates/nexusq-cli) |
-| Server | `cargo install nexusq-server --version 4.1.2` — [crates.io](https://crates.io/crates/nexusq-server) |
-| C ABI | Build `nexusq-c` from source or use the versioned native runtime assets attached to the [GitHub release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.1.2). |
+| Main library (all-in-one) | `cargo add nexusq@4.2.0` — [crates.io](https://crates.io/crates/nexusq) |
+| Core library | `cargo add nexusq-core@4.2.0` — [crates.io](https://crates.io/crates/nexusq-core) |
+| ML-KEM | `cargo add nexusq-ml-kem@4.2.0` — [crates.io](https://crates.io/crates/nexusq-ml-kem) |
+| ML-DSA | `cargo add nexusq-ml-dsa@4.2.0` — [crates.io](https://crates.io/crates/nexusq-ml-dsa) |
+| CLI | `cargo install nexusq-cli --version 4.2.0` — [crates.io](https://crates.io/crates/nexusq-cli) |
+| Server | `cargo install nexusq-server --version 4.2.0` — [crates.io](https://crates.io/crates/nexusq-server) |
+| C ABI | Build `nexusq-c` from source; no prebuilt SDK runtime binaries are distributed with the [v4.2.0 GitHub release](https://github.com/lecodev-26/nexus-q/releases/tag/v4.2.0). |
 
 The `nexusq` metacrate groups the published Rust library crates (`nexusq-core`, `nexusq-kernels`, `nexusq-ml-kem`, `nexusq-ml-dsa`). The CLI and server are independently installable. Optional Rust modules and the experimental native backend have their own feature and publication boundaries; consult their crate documentation before enabling them.
 
