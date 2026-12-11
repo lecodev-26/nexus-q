@@ -124,6 +124,18 @@ jobs:
           m = json.loads(subprocess.check_output(
               ["cargo", "metadata", "--format-version", "1", "--locked"]))
           packages = {p["id"]: p for p in m["packages"]}
+
+          # Registry checksums live in Cargo.lock, not cargo metadata.
+          # Associate strictly by name + version + source; never invent
+          # hashes for git, path or otherwise unverifiable packages.
+          import tomllib
+          lock = tomllib.load(open("Cargo.lock", "rb"))
+          lock_checksums = {}
+          for entry in lock.get("package", []):
+              if entry.get("checksum"):
+                  key = (entry["name"], entry["version"], entry.get("source"))
+                  assert key not in lock_checksums, f"duplicate lock entry {key}"
+                  lock_checksums[key] = entry["checksum"]
           nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
           members = set(m["workspace_members"])
 
@@ -171,8 +183,14 @@ jobs:
                   "version": p["version"],
                   "purl": ref(p),
               }
-              if p.get("checksum"):
-                  c["hashes"] = [{"alg": "SHA-256", "content": p["checksum"]}]
+              source = p.get("source")
+              if source and source.startswith("registry+"):
+                  key = (p["name"], p["version"], source)
+                  checksum = lock_checksums.get(key)
+                  assert checksum, f"missing Cargo.lock checksum for {key}"
+                  assert len(checksum) == 64 and all(
+                      ch in "0123456789abcdef" for ch in checksum), key
+                  c["hashes"] = [{"alg": "SHA-256", "content": checksum}]
               if p.get("license"):
                   c["licenses"] = [{"expression": p["license"]}]
               if p.get("repository"):
@@ -207,8 +225,9 @@ jobs:
           Path("release/nexusq-v4.2.0-sbom.cdx.json").write_text(
               json.dumps(bom, indent=2) + "\n")
           external = sum(1 for c in components if not c["name"].startswith("nexusq"))
-          print(f"SBOM: {len(components)} components ({external} external), "
-                f"{len(dependencies)} dependency entries")
+          hashed = sum(1 for c in components if c.get("hashes"))
+          print(f"SBOM: {len(components)} components ({external} external, "
+                f"{hashed} with SHA-256), {len(dependencies)} dependency entries")
 
       - name: Upload release evidence
         uses: actions/upload-artifact@v4
