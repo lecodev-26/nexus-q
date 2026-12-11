@@ -31,7 +31,7 @@ jobs:
       - name: Checkout exact revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.ref }}
+          ref: 84006bda4e86dce207863e0536aa37763c4333db
           fetch-depth: 0
           submodules: recursive
 
@@ -54,20 +54,19 @@ jobs:
             echo "Choose exactly one: dry_run=true or publish_release=true." >&2
             exit 1
           fi
+          # Both dry-run and publication build exactly RELEASE_COMMIT,
+          # whatever ref the workflow was dispatched from. Tag identity
+          # is verified via the GitHub API because actions/checkout
+          # overwrites the local tag ref to point at the commit,
+          # destroying the annotation locally. Fail closed on missing,
+          # lightweight or mispointed tags, in both modes.
+          test "$GITHUB_REF" = "refs/heads/main" || test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+          tag_object_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.sha)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.type)" = tag
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.type)" = commit
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.sha)" = "$RELEASE_COMMIT"
           if [[ "$PUBLISH_RELEASE" == "true" ]]; then
-            # Dispatch may come from the tag or from main (whose workflow
-            # definition carries this fix); the published commit is pinned
-            # to RELEASE_COMMIT either way. Tag identity is verified via
-            # the GitHub API because actions/checkout overwrites the local
-            # tag ref to point at the commit, destroying the annotation
-            # locally. Fail closed on missing, lightweight or mispointed
-            # tags.
-            test "$GITHUB_REF" = "refs/heads/main" || test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
-            tag_object_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.sha)"
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.type)" = tag
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.type)" = commit
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.sha)" = "$RELEASE_COMMIT"
-            test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
             if gh release view "v${RELEASE_VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release v${RELEASE_VERSION} already exists; refusing to overwrite it." >&2
               exit 1
@@ -118,41 +117,79 @@ jobs:
         run: |
           import json, subprocess
           from pathlib import Path
-          m = json.loads(subprocess.check_output(["cargo","metadata","--format-version","1","--locked"]))
+          # Full resolved dependency graph of the product: every package
+          # reachable from the workspace members through normal/build
+          # edges in Cargo.lock resolution, internal and external alike,
+          # with versions, purls, checksums, licenses and relationships.
+          m = json.loads(subprocess.check_output(
+              ["cargo", "metadata", "--format-version", "1", "--locked"]))
+          packages = {p["id"]: p for p in m["packages"]}
+          nodes = {n["id"]: n for n in m["resolve"]["nodes"]}
+          members = set(m["workspace_members"])
+
+          def edges(node):
+              out = []
+              for dep in node.get("deps", []):
+                  kinds = {k.get("kind") for k in dep.get("dep_kinds", [])}
+                  if kinds - {"dev"}:
+                      out.append(dep["pkg"])
+              return out
+
+          reachable, stack = set(), list(members)
+          while stack:
+              cur = stack.pop()
+              if cur in reachable or cur not in nodes:
+                  continue
+              reachable.add(cur)
+              stack.extend(edges(nodes[cur]))
+
+          def ref(p):
+              return f"pkg:cargo/{p['name']}@{p['version']}"
+
           components = []
-          seen = set()
-          for p in m["packages"]:
-              if not p["name"].startswith("nexusq"):
-                  continue
-              key = (p["name"], p["version"])
-              if key in seen:
-                  continue
-              seen.add(key)
-              licenses = []
-              for lic in p.get("license", "").split(" OR "):
-                  if lic:
-                      licenses.append({"license":{"id":lic}})
+          for pid in sorted(reachable, key=lambda i: (packages[i]["name"], packages[i]["version"])):
+              p = packages[pid]
               c = {
-                  "type":"library",
-                  "bom-ref":f"pkg:cargo/{p['name']}@{p['version']}",
-                  "name":p["name"],
-                  "version":p["version"],
-                  "purl":f"pkg:cargo/{p['name']}@{p['version']}",
+                  "type": "library",
+                  "bom-ref": ref(p),
+                  "name": p["name"],
+                  "version": p["version"],
+                  "purl": ref(p),
               }
-              if licenses:
-                  c["licenses"] = licenses
+              if p.get("checksum"):
+                  c["hashes"] = [{"alg": "SHA-256", "content": p["checksum"]}]
+              if p.get("license"):
+                  c["licenses"] = [{"expression": p["license"]}]
+              if p.get("repository"):
+                  c["externalReferences"] = [{"type": "vcs", "url": p["repository"]}]
               components.append(c)
+
+          dependencies = []
+          for pid in sorted(reachable, key=lambda i: (packages[i]["name"], packages[i]["version"])):
+              deps = sorted({ref(packages[d]) for d in edges(nodes[pid]) if d in reachable})
+              dependencies.append({"ref": ref(packages[pid]), "dependsOn": deps})
+
           bom = {
-              "bomFormat":"CycloneDX",
-              "specVersion":"1.5",
-              "serialNumber":"urn:nexusq:release:4.2.0",
-              "version":1,
-              "metadata":{
-                  "component":{"type":"application","name":"nexusq","version":"4.2.0"}
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "serialNumber": "urn:nexusq:release:4.2.0",
+              "version": 1,
+              "metadata": {
+                  "component": {
+                      "type": "application",
+                      "bom-ref": "pkg:cargo/nexusq@4.2.0",
+                      "name": "nexusq",
+                      "version": "4.2.0",
+                  }
               },
-              "components":components,
+              "components": components,
+              "dependencies": dependencies,
           }
-          Path("release/nexusq-v4.2.0-sbom.cdx.json").write_text(json.dumps(bom,indent=2)+"\n")
+          Path("release/nexusq-v4.2.0-sbom.cdx.json").write_text(
+              json.dumps(bom, indent=2) + "\n")
+          external = sum(1 for c in components if not c["name"].startswith("nexusq"))
+          print(f"SBOM: {len(components)} components ({external} external), "
+                f"{len(dependencies)} dependency entries")
 
       - name: Upload release evidence
         uses: actions/upload-artifact@v4
@@ -171,7 +208,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
+          ref: 84006bda4e86dce207863e0536aa37763c4333db
           fetch-depth: 0
       - name: Download validated release evidence
         uses: actions/download-artifact@v4
@@ -181,8 +218,8 @@ jobs:
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:
           RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
-          RELEASE_SHA: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
-          RELEASE_REF: ${{ inputs.publish_release && 'refs/tags/v4.2.0' || github.ref }}
+          RELEASE_SHA: ${{ env.RELEASE_COMMIT }}
+          RELEASE_REF: refs/tags/v4.2.0
         run: python3 scripts/release-evidence.py
       - name: Verify complete SHA256SUMS
         run: (cd release && sha256sum -c SHA256SUMS)
@@ -204,8 +241,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.ref }}
+          ref: 84006bda4e86dce207863e0536aa37763c4333db
           submodules: recursive
+      - name: Assert validated release commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
       - uses: dtolnay/rust-toolchain@stable
       - name: Install OpenSSL for Windows release build
         if: matrix.os == 'windows-latest'
@@ -237,7 +277,7 @@ jobs:
       - name: Checkout exact validated revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
+          ref: 84006bda4e86dce207863e0536aa37763c4333db
           fetch-depth: 0
           submodules: recursive
 
@@ -264,8 +304,8 @@ jobs:
 
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:
-          RELEASE_SHA: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
-          RELEASE_REF: ${{ inputs.publish_release && 'refs/tags/v4.2.0' || github.ref }}
+          RELEASE_SHA: ${{ env.RELEASE_COMMIT }}
+          RELEASE_REF: refs/tags/v4.2.0
           RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
         run: python3 scripts/release-evidence.py
 
