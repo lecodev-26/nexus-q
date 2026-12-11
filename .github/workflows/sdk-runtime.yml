@@ -3,6 +3,12 @@ name: SDK RustCrypto runtime artifacts
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      checkout_ref:
+        description: Exact commit to build (release publication pins the validated tag commit)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -82,6 +88,8 @@ jobs:
             library: nexusq.dll
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.checkout_ref || github.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}

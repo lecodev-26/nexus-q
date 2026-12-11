@@ -18,6 +18,10 @@ permissions:
 
 env:
   RELEASE_VERSION: "4.2.0"
+  # Exact commit validated by the release dry-run; the annotated tag
+  # v4.2.0 must point here. Publication builds this commit even when
+  # the workflow is dispatched from main.
+  RELEASE_COMMIT: "84006bda4e86dce207863e0536aa37763c4333db"
 
 jobs:
   release-gate:
@@ -27,6 +31,7 @@ jobs:
       - name: Checkout exact revision
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.ref }}
           fetch-depth: 0
           submodules: recursive
 
@@ -50,9 +55,19 @@ jobs:
             exit 1
           fi
           if [[ "$PUBLISH_RELEASE" == "true" ]]; then
-            test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
-            test "$(git cat-file -t "refs/tags/v${RELEASE_VERSION}")" = tag
-            test "$(git rev-parse "refs/tags/v${RELEASE_VERSION}^{}")" = "$GITHUB_SHA"
+            # Dispatch may come from the tag or from main (whose workflow
+            # definition carries this fix); the published commit is pinned
+            # to RELEASE_COMMIT either way. Tag identity is verified via
+            # the GitHub API because actions/checkout overwrites the local
+            # tag ref to point at the commit, destroying the annotation
+            # locally. Fail closed on missing, lightweight or mispointed
+            # tags.
+            test "$GITHUB_REF" = "refs/heads/main" || test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
+            tag_object_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.sha)"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.type)" = tag
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.type)" = commit
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.sha)" = "$RELEASE_COMMIT"
+            test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
             if gh release view "v${RELEASE_VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "Release v${RELEASE_VERSION} already exists; refusing to overwrite it." >&2
               exit 1
@@ -156,7 +171,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
           fetch-depth: 0
       - name: Download validated release evidence
         uses: actions/download-artifact@v4
@@ -199,8 +214,8 @@ jobs:
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:
           RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
-          RELEASE_SHA: ${{ github.sha }}
-          RELEASE_REF: ${{ github.ref }}
+          RELEASE_SHA: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
+          RELEASE_REF: ${{ inputs.publish_release && 'refs/tags/v4.2.0' || github.ref }}
         run: python3 scripts/release-evidence.py
       - name: Verify complete SHA256SUMS
         run: (cd release && sha256sum -c SHA256SUMS)
@@ -222,6 +237,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.ref }}
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
       - name: Install OpenSSL for Windows release build
@@ -246,12 +262,14 @@ jobs:
     if: github.ref == 'refs/tags/v4.2.0' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: [release-gate]
     uses: ./.github/workflows/sdk-runtime.yml
+    with:
+      checkout_ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || '' }}
     permissions:
       contents: read
 
   public-release:
     name: Publish GitHub v4.2.0 release
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.dry_run == false && github.ref == 'refs/tags/v4.2.0'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.dry_run == false && (github.ref == 'refs/tags/v4.2.0' || github.ref == 'refs/heads/main')
     needs: [release-gate, platform-gate, sdk-runtime]
     runs-on: ubuntu-latest
     permissions:
@@ -262,23 +280,24 @@ jobs:
       - name: Checkout exact validated revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
           fetch-depth: 0
           submodules: recursive
 
-      - name: Enforce annotated v4.2.0 tag and tag-only publication
+      - name: Enforce annotated v4.2.0 tag identity
         env:
-          EXPECTED_REF: refs/tags/v4.2.0
-          EXPECTED_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           test "$EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REF" = "$EXPECTED_REF"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v4.2.0" --jq .object.type)" = tag
-          test "$(git rev-parse "$EXPECTED_REF^{}")" = "$EXPECTED_SHA"
+          test "$GITHUB_REF" = "refs/heads/main" || test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
+          tag_object_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.sha)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v${RELEASE_VERSION}" --jq .object.type)" = tag
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.type)" = commit
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object_sha" --jq .object.sha)" = "$RELEASE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
 
       - name: Download validated release evidence
         uses: actions/download-artifact@v4
@@ -323,8 +342,8 @@ jobs:
 
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:
-          RELEASE_SHA: ${{ github.sha }}
-          RELEASE_REF: ${{ github.ref }}
+          RELEASE_SHA: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || github.sha }}
+          RELEASE_REF: ${{ inputs.publish_release && 'refs/tags/v4.2.0' || github.ref }}
           RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
         run: python3 scripts/release-evidence.py
 
@@ -341,7 +360,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REF" = "refs/tags/v4.2.0"
+          test "$GITHUB_REF" = "refs/heads/main" || test "$GITHUB_REF" = "refs/tags/v${RELEASE_VERSION}"
           (cd release && sha256sum -c SHA256SUMS)
           assets=(release/*)
           for asset in "${assets[@]}"; do test -f "$asset"; done
