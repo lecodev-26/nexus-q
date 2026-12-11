@@ -164,7 +164,7 @@ jobs:
   dry-run-release:
     name: Dry-run release evidence (no attestation or GitHub Release)
     if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-    needs: [release-gate, sdk-runtime]
+    needs: [release-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -178,39 +178,6 @@ jobs:
         with:
           name: nexusq-v4.2.0-release-evidence
           path: release
-      - name: Download native runtime artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: nexusq-sdk-runtime-*
-          path: native-runtimes
-          merge-multiple: false
-      - name: Package native runtime assets for dry-run
-        shell: bash
-        run: |
-          set -euo pipefail
-          : > release/NATIVE-RUNTIME-SHA256SUMS
-          for directory in native-runtimes/nexusq-sdk-runtime-*; do
-            test -d "$directory"
-            target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["target"])' "$directory/runtime.json")
-            case "$target" in
-              x86_64-unknown-linux-gnu) asset="nexusq-sdk-runtime-linux-x64.so" ;;
-              aarch64-unknown-linux-gnu) asset="nexusq-sdk-runtime-linux-arm64.so" ;;
-              aarch64-apple-darwin) asset="nexusq-sdk-runtime-macos-arm64.dylib" ;;
-              x86_64-pc-windows-msvc) asset="nexusq-sdk-runtime-windows-x64.dll" ;;
-              *) echo "Unsupported native runtime target: $target" >&2; exit 1 ;;
-            esac
-            library=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["library"])' "$directory/runtime.json")
-            cp "$directory/$library" "release/$asset"
-            archive="release/$(basename "$directory").tar.gz"
-            tar -czf "$archive" -C native-runtimes "$(basename "$directory")"
-            (cd release && sha256sum "$(basename "$archive")" "$asset") >> release/NATIVE-RUNTIME-SHA256SUMS
-          done
-          test -s release/NATIVE-RUNTIME-SHA256SUMS
-          (cd release && sha256sum -c NATIVE-RUNTIME-SHA256SUMS)
-          test -s release/nexusq-sdk-runtime-linux-x64.so
-          test -s release/nexusq-sdk-runtime-linux-arm64.so
-          test -s release/nexusq-sdk-runtime-macos-arm64.dylib
-          test -s release/nexusq-sdk-runtime-windows-x64.dll
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:
           RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
@@ -224,7 +191,7 @@ jobs:
           test -s release/nexusq-v4.2.0-provenance.json
           test -s release/release-manifest.json
           test -s release/SHA256SUMS
-          python3 -c 'import json; m=json.load(open("release/release-manifest.json")); names={x["name"] for x in m["assets"]}; required={"nexusq-sdk-runtime-linux-x64.so","nexusq-sdk-runtime-linux-arm64.so","nexusq-sdk-runtime-macos-arm64.dylib","nexusq-sdk-runtime-windows-x64.dll"}; assert required <= names, required-names; print(f"Manifest covers {len(names)} payload files including all native runtimes")'
+          python3 -c 'import json; m=json.load(open("release/release-manifest.json")); names={x["name"] for x in m["assets"]}; assert not any("sdk-runtime" in n for n in names), names; print(f"Manifest covers {len(names)} payload files; no SDK runtimes distributed")'
           echo "Dry-run passed. No attestation or GitHub Release was created."
 
   platform-gate:
@@ -257,20 +224,10 @@ jobs:
         if: matrix.os != 'macos-15'
         run: cargo build --workspace --exclude nexusq-py --locked --release
 
-  sdk-runtime:
-    name: Build version-matched default-provider SDK runtimes
-    if: github.ref == 'refs/tags/v4.2.0' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: [release-gate]
-    uses: ./.github/workflows/sdk-runtime.yml
-    with:
-      checkout_ref: ${{ inputs.publish_release && '84006bda4e86dce207863e0536aa37763c4333db' || '' }}
-    permissions:
-      contents: read
-
   public-release:
     name: Publish GitHub v4.2.0 release
     if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.dry_run == false && (github.ref == 'refs/tags/v4.2.0' || github.ref == 'refs/heads/main')
-    needs: [release-gate, platform-gate, sdk-runtime]
+    needs: [release-gate, platform-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -304,41 +261,6 @@ jobs:
         with:
           name: nexusq-v4.2.0-release-evidence
           path: release
-
-      - name: Download native runtime artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: nexusq-sdk-runtime-*
-          path: native-runtimes
-          merge-multiple: false
-
-      - name: Package native runtime assets for release
-        shell: bash
-        run: |
-          set -euo pipefail
-          : > release/NATIVE-RUNTIME-SHA256SUMS
-          for directory in native-runtimes/nexusq-sdk-runtime-*; do
-            test -d "$directory"
-            target=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["target"])' "$directory/runtime.json")
-            case "$target" in
-              x86_64-unknown-linux-gnu) asset="nexusq-sdk-runtime-linux-x64.so" ;;
-              aarch64-unknown-linux-gnu) asset="nexusq-sdk-runtime-linux-arm64.so" ;;
-              aarch64-apple-darwin) asset="nexusq-sdk-runtime-macos-arm64.dylib" ;;
-              x86_64-pc-windows-msvc) asset="nexusq-sdk-runtime-windows-x64.dll" ;;
-              *) echo "Unsupported native runtime target: $target" >&2; exit 1 ;;
-            esac
-            library=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["library"])' "$directory/runtime.json")
-            cp "$directory/$library" "release/$asset"
-            archive="release/$(basename "$directory").tar.gz"
-            tar -czf "$archive" -C native-runtimes "$(basename "$directory")"
-            (cd release && sha256sum "$(basename "$archive")" "$asset") >> release/NATIVE-RUNTIME-SHA256SUMS
-          done
-          test -s release/NATIVE-RUNTIME-SHA256SUMS
-          (cd release && sha256sum -c NATIVE-RUNTIME-SHA256SUMS)
-          test -s release/nexusq-sdk-runtime-linux-x64.so
-          test -s release/nexusq-sdk-runtime-linux-arm64.so
-          test -s release/nexusq-sdk-runtime-macos-arm64.dylib
-          test -s release/nexusq-sdk-runtime-windows-x64.dll
 
       - name: Generate provenance, manifest and complete SHA256SUMS
         env:

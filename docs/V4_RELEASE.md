@@ -37,6 +37,12 @@ Changes accumulated since v4.1.2 (122 commits). Full list in
 - **Rust is the sole actively maintained ecosystem.** Language bindings are
   in Maintenance Mode and are not published with this release; existing
   registry versions remain available.
+- **No SDK runtimes are distributed with this release.** The GitHub Release
+  assets are the Linux tarball plus SBOM, manifest, provenance and
+  checksums. Install the Rust crates with Cargo instead of downloading
+  native SDK runtime binaries: the `nexusq` executable is provided by the
+  `nexusq-cli` package (`cargo install nexusq-cli`, once that package is
+  published to crates.io); `nexusq` itself is a library metacrate.
 - **Compatibility:** no public API removals in the published Rust crates,
   no features removed, MSRV Rust 1.88 unchanged, C ABI surface unchanged
   (pointer contracts documented explicitly). SEC1 EC keys report curve as

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate and verify NEXUS-Q release provenance, manifest and SHA256SUMS.
 
-The release directory must already contain every payload, including native
-runtime assets and SBOM. This script does not publish, attest, or create tags.
+The release directory must already contain every payload to be distributed
+(for v4.2.0: the Linux tarball and SBOM; no SDK runtimes are distributed).
+This script does not publish, attest, or create tags.
 """
 from __future__ import annotations
 
