@@ -1,4 +1,4 @@
-name: NEXUS-Q v4.1.2 Audit-Ready Release Evidence
+name: NEXUS-Q v4.2.0 Hybrid TLS and Classical-Crypto Inventory Release Evidence
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_VERSION: "4.1.2"
+  RELEASE_VERSION: "4.2.0"
 
 jobs:
   release-gate:
@@ -130,19 +130,19 @@ jobs:
           bom = {
               "bomFormat":"CycloneDX",
               "specVersion":"1.5",
-              "serialNumber":"urn:nexusq:release:4.1.2",
+              "serialNumber":"urn:nexusq:release:4.2.0",
               "version":1,
               "metadata":{
-                  "component":{"type":"application","name":"nexusq","version":"4.1.2"}
+                  "component":{"type":"application","name":"nexusq","version":"4.2.0"}
               },
               "components":components,
           }
-          Path("release/nexusq-v4.1.2-sbom.cdx.json").write_text(json.dumps(bom,indent=2)+"\n")
+          Path("release/nexusq-v4.2.0-sbom.cdx.json").write_text(json.dumps(bom,indent=2)+"\n")
 
       - name: Upload release evidence
         uses: actions/upload-artifact@v4
         with:
-          name: nexusq-v4.1.2-release-evidence
+          name: nexusq-v4.2.0-release-evidence
           path: release/
           if-no-files-found: error
 
@@ -161,7 +161,7 @@ jobs:
       - name: Download validated release evidence
         uses: actions/download-artifact@v4
         with:
-          name: nexusq-v4.1.2-release-evidence
+          name: nexusq-v4.2.0-release-evidence
           path: release
       - name: Download native runtime artifacts
         uses: actions/download-artifact@v4
@@ -206,7 +206,7 @@ jobs:
         run: (cd release && sha256sum -c SHA256SUMS)
       - name: Assert evidence outputs
         run: |
-          test -s release/nexusq-v4.1.2-provenance.json
+          test -s release/nexusq-v4.2.0-provenance.json
           test -s release/release-manifest.json
           test -s release/SHA256SUMS
           python3 -c 'import json; m=json.load(open("release/release-manifest.json")); names={x["name"] for x in m["assets"]}; required={"nexusq-sdk-runtime-linux-x64.so","nexusq-sdk-runtime-linux-arm64.so","nexusq-sdk-runtime-macos-arm64.dylib","nexusq-sdk-runtime-windows-x64.dll"}; assert required <= names, required-names; print(f"Manifest covers {len(names)} payload files including all native runtimes")'
@@ -243,15 +243,15 @@ jobs:
 
   sdk-runtime:
     name: Build version-matched default-provider SDK runtimes
-    if: github.ref == 'refs/tags/v4.1.2' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: github.ref == 'refs/tags/v4.2.0' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: [release-gate]
     uses: ./.github/workflows/sdk-runtime.yml
     permissions:
       contents: read
 
   public-release:
-    name: Publish GitHub v4.1.2 release
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.dry_run == false && github.ref == 'refs/tags/v4.1.2'
+    name: Publish GitHub v4.2.0 release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && inputs.dry_run == false && github.ref == 'refs/tags/v4.2.0'
     needs: [release-gate, platform-gate, sdk-runtime]
     runs-on: ubuntu-latest
     permissions:
@@ -266,9 +266,9 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Enforce annotated v4.1.2 tag and tag-only publication
+      - name: Enforce annotated v4.2.0 tag and tag-only publication
         env:
-          EXPECTED_REF: refs/tags/v4.1.2
+          EXPECTED_REF: refs/tags/v4.2.0
           EXPECTED_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
@@ -277,13 +277,13 @@ jobs:
           set -euo pipefail
           test "$EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF" = "$EXPECTED_REF"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v4.1.2" --jq .object.type)" = tag
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v4.2.0" --jq .object.type)" = tag
           test "$(git rev-parse "$EXPECTED_REF^{}")" = "$EXPECTED_SHA"
 
       - name: Download validated release evidence
         uses: actions/download-artifact@v4
         with:
-          name: nexusq-v4.1.2-release-evidence
+          name: nexusq-v4.2.0-release-evidence
           path: release
 
       - name: Download native runtime artifacts
@@ -334,26 +334,26 @@ jobs:
           subject-path: |
             release/*
 
-      - name: Publish GitHub v4.1.2 release (fail closed)
+      - name: Publish GitHub v4.2.0 release (fail closed)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REF" = "refs/tags/v4.1.2"
+          test "$GITHUB_REF" = "refs/tags/v4.2.0"
           (cd release && sha256sum -c SHA256SUMS)
           assets=(release/*)
           for asset in "${assets[@]}"; do test -f "$asset"; done
-          if gh release view v4.1.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release v4.1.2 already exists; refusing to overwrite or clobber assets." >&2
+          if gh release view v4.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v4.2.0 already exists; refusing to overwrite or clobber assets." >&2
             exit 1
           fi
-          gh release create v4.1.2 \
+          gh release create v4.2.0 \
             --verify-tag \
             --repo "$GITHUB_REPOSITORY" \
-            --title "NEXUS-Q v4.1.2 — Audit-Ready Release" \
+            --title "NEXUS-Q v4.2.0 — Hybrid TLS and Classical-Crypto Inventory" \
             --notes-file docs/V4_RELEASE.md \
             "${assets[@]}"
-          gh release view v4.1.2 --repo "$GITHUB_REPOSITORY" --json assets \
+          gh release view v4.2.0 --repo "$GITHUB_REPOSITORY" --json assets \
             | python3 -c 'import json,sys; actual={x["name"] for x in json.load(sys.stdin)["assets"]}; lines=[x.strip().split("  ",1)[1] for x in open("release/SHA256SUMS") if x.strip()]; expected=set(lines)|{"SHA256SUMS"}; print("Published assets:", ", ".join(sorted(actual))); missing=expected-actual; extra=actual-expected; print("Missing:", sorted(missing), "Extra:", sorted(extra)); sys.exit(1 if missing or extra else 0)'

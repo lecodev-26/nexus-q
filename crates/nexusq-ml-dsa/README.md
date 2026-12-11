@@ -17,7 +17,7 @@ snapshot of the NEXUS-Q repository and merged here.
 
 ```toml
 [dependencies]
-nexusq-ml-dsa = "4.1.2"
+nexusq-ml-dsa = "4.2.0"
 ```
 
 ## Features
@@ -38,7 +38,7 @@ called. To run the kernels, enable `experimental-kernels` as well:
 
 ```toml
 [dependencies]
-nexusq-ml-dsa = { version = "4.1.2", features = ["nexusq-kernels", "experimental-kernels"] }
+nexusq-ml-dsa = { version = "4.2.0", features = ["nexusq-kernels", "experimental-kernels"] }
 ```
 
 `experimental-kernels` is experimental: the kernels are correctness-oriented

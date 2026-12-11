@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Publish the actively maintained Rust product crates to crates.io in dependency order. Historical language bindings are excluded.
 
+Order matters: nexusq-x509 precedes nexusq-inventory and
+nexusq-server (both carry it as a dev-dependency pinned to the
+workspace version), and nexusq-inventory precedes nexusq-cli
+(which depends on it). nexusq-native-backend stays on its
+independent 0.1.0 version and is skipped while that version is
+already published. nexusq-xks-proxy and nexusq-wasm are
+source-only and intentionally absent.
+
 Skips any crate whose exact (manifest) version is already on crates.io, so
 re-running the workflow only publishes new crates or versions. Expects the
 CARGO_REGISTRY_TOKEN environment variable (crates.io API token) and to run
@@ -21,6 +29,8 @@ CRATES = [
     "nexusq-native-backend",
     "nexusq-core",
     "nexusq-c",
+    "nexusq-x509",
+    "nexusq-inventory",
     "nexusq-cli",
     "nexusq-server",
     "nexusq",
