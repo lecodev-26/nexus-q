@@ -142,12 +142,11 @@ impl Pkcs11XksProvider {
 
 impl XksKeyProvider for Pkcs11XksProvider {
     fn health_check(&self) -> Result<GetHealthStatusResponse, XksError> {
-        if let Ok(cache) = self.health_cache.lock() {
-            if let Some((created_at, response)) = cache.as_ref() {
-                if created_at.elapsed() < Duration::from_secs(60) {
-                    return Ok(response.clone());
-                }
-            }
+        if let Ok(cache) = self.health_cache.lock()
+            && let Some((created_at, response)) = cache.as_ref()
+            && created_at.elapsed() < Duration::from_secs(60)
+        {
+            return Ok(response.clone());
         }
         match self.refresh_health() {
             Ok(()) => self
