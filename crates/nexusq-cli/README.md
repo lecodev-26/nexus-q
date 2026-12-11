@@ -6,9 +6,15 @@ package provides the `nexusq` executable.
 
 ## Install
 
+Once the package is published to crates.io:
+
 ```bash
 cargo install nexusq-cli
 ```
+
+Until then, build it from the
+[main repository](https://github.com/lecodev-26/nexus-q) with
+`cargo build -p nexusq-cli --release`.
 
 ## Highlights
 

@@ -3,7 +3,7 @@
 C ABI bindings for [NEXUS-Q](https://nexus-q.link), an open-source
 post-quantum cryptographic engine written in Rust.
 
-This crate exposes a stable C interface over the NEXUS-Q core so native
+This crate exposes a C ABI interface over the NEXUS-Q core so native
 applications can use ML-KEM key encapsulation and ML-DSA signatures
 without a Rust toolchain at the call site. It is the native interop
 surface of the project; the language SDKs built on top of it are in
