@@ -94,14 +94,23 @@ profiles are verified.
 
 Private keys are classified by **outer-structure metadata only**: the
 PEM label and the algorithm identifier, plus the named curve for EC
-keys. The private component is never accessed — not parsed, not
-copied, not logged, not reported. Buffers that may hold key material
-are zeroized on drop.
+keys in PKCS#8, where it precedes the private component. The private
+component is never accessed — not decoded, not parsed, not copied,
+not logged, not reported. PEM private blocks are read with bounded,
+incremental base64 decoding that stops before the private component,
+so the full private DER is never materialized; traditional formats
+(PKCS#1, DSA) are classified from the label with no decoding at all.
+Buffers that may hold key material are zeroized on drop.
 
 One consequence: **RSA key size is not reported from key files**. The
 modulus lives inside the private structure, so reading it would mean
 accessing private material. Read RSA size from the matching
-certificate, where it is public data and is reported.
+certificate, where it is public data and is reported. Another:
+**SEC1 curve is not reported**. In SEC1 the curve parameter sits
+after the private component, and base64 decodes in 3-byte groups, so
+reaching it would require decoding groups that contain private
+bytes. SEC1 keys report as ECDSA with curve not declared;
+classification is unaffected.
 
 `--no-keys` omits private keys entirely: private PEM blocks are not
 even base64-decoded, and DER/OpenSSH key structures are not

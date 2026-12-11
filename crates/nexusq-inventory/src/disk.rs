@@ -6,11 +6,15 @@
 //!   no default scan root and no full-disk walk.
 //! * Private keys are classified by outer-structure metadata only:
 //!   the PEM label and the algorithm identifier (plus the named curve
-//!   for EC keys). The private component is never parsed, copied,
-//!   logged or reported; buffers that may hold key material are
-//!   zeroized on drop. RSA key size is therefore not reported from
-//!   key files — it lives inside the private structure — and is read
-//!   from the matching certificate instead.
+//!   for EC keys in PKCS#8, where it precedes the private component).
+//!   The private component is never decoded, parsed, copied, logged
+//!   or reported: PEM private blocks are read with bounded,
+//!   incremental base64 decoding that stops before the private
+//!   component, so the full private DER is never materialized.
+//!   Buffers that may hold key material are zeroized on drop. RSA
+//!   key size is therefore not reported from key files — it lives
+//!   inside the private structure — and is read from the matching
+//!   certificate instead.
 //! * Encrypted containers (PKCS#12) are reported by format and never
 //!   opened.
 //! * Nothing is logged. Unreadable or skipped files are counted, not
@@ -165,15 +169,10 @@ fn scan_file(path: &Path, include_private_keys: bool, now_unix: i64, scan: &mut 
 
     let pem_blocks = extract_pem_blocks(&bytes, include_private_keys);
     if !pem_blocks.is_empty() {
-        for (label, der, pem_encrypted) in pem_blocks {
-            if let Some(finding) = finding_for_pem_block(
-                &source,
-                &label,
-                &der,
-                pem_encrypted,
-                include_private_keys,
-                now_unix,
-            ) {
+        for block in &pem_blocks {
+            if let Some(finding) =
+                finding_for_pem_block(&source, block, include_private_keys, now_unix)
+            {
                 scan.findings.push(finding);
             }
         }
@@ -194,7 +193,7 @@ fn scan_file(path: &Path, include_private_keys: bool, now_unix: i64, scan: &mut 
             return;
         }
         if include_private_keys {
-            if let Some(key) = parse_private_key_outer(&bytes, None, false) {
+            if let Some(key) = parse_private_key_outer(&bytes) {
                 scan.findings.push(key_finding(source, key));
                 return;
             }
@@ -237,22 +236,35 @@ fn is_private_key_label(label: &str) -> bool {
     )
 }
 
-/// Extract `(label, der, encrypted_header)` for every PEM block.
-/// Traditional encrypted keys carry `Proc-Type: 4,ENCRYPTED` headers
-/// before a blank line; only lines that are entirely base64 are
-/// decoded, so headers never corrupt the payload. Malformed blocks
-/// are skipped; a file with a PEM header but no decodable block
-/// yields no blocks and falls through to DER handling.
+/// One PEM block. Non-private blocks carry fully decoded DER (public
+/// data). Private blocks carry only their base64 text: metadata is
+/// extracted with bounded incremental decoding ([`BoundedB64`]) so
+/// the private component is never decoded and the full private DER
+/// is never materialized.
+struct PemBlock {
+    label: String,
+    encrypted_header: bool,
+    payload: PemPayload,
+}
+
+enum PemPayload {
+    Der(Zeroizing<Vec<u8>>),
+    PrivateB64(Zeroizing<String>),
+}
+
+/// Extract every PEM block. Traditional encrypted keys carry
+/// `Proc-Type: 4,ENCRYPTED` headers before a blank line; only lines
+/// that are entirely base64 are collected, so headers never corrupt
+/// the payload. Malformed non-private blocks are skipped; a file
+/// with a PEM header but no usable block yields no blocks and falls
+/// through to DER handling.
 ///
 /// Every intermediate that may hold key material — the lossy text
 /// view of the file, the collected base64, the decoded DER — lives
 /// in a [`Zeroizing`] buffer. When `include_private_keys` is false,
 /// private-key blocks are skipped by label before any decoding, so
 /// their material is never copied at all.
-fn extract_pem_blocks(
-    bytes: &[u8],
-    include_private_keys: bool,
-) -> Vec<(String, Zeroizing<Vec<u8>>, bool)> {
+fn extract_pem_blocks(bytes: &[u8], include_private_keys: bool) -> Vec<PemBlock> {
     // `from_utf8_lossy` may allocate an owned copy of the file
     // content; keep that copy zeroized like every other buffer that
     // may hold key material.
@@ -271,7 +283,8 @@ fn extract_pem_blocks(
             break;
         };
         let body = &after[body_start..body_start + end];
-        if include_private_keys || !is_private_key_label(&label) {
+        let is_private = is_private_key_label(&label);
+        if include_private_keys || !is_private {
             let encrypted_header = body.lines().any(|line| {
                 let line = line.trim();
                 line.starts_with("Proc-Type:") && line.contains("ENCRYPTED")
@@ -289,8 +302,20 @@ fn extract_pem_blocks(
                     })
                     .collect(),
             );
-            if let Ok(der) = BASE64.decode(b64.as_bytes()) {
-                blocks.push((label, Zeroizing::new(der), encrypted_header));
+            if is_private {
+                // Never decode a private block here. Classification
+                // reads only outer metadata via bounded decoding.
+                blocks.push(PemBlock {
+                    label,
+                    encrypted_header,
+                    payload: PemPayload::PrivateB64(b64),
+                });
+            } else if let Ok(der) = BASE64.decode(b64.as_bytes()) {
+                blocks.push(PemBlock {
+                    label,
+                    encrypted_header,
+                    payload: PemPayload::Der(Zeroizing::new(der)),
+                });
             }
         }
         rest = &after[body_start + end + end_marker.len()..];
@@ -300,14 +325,16 @@ fn extract_pem_blocks(
 
 fn finding_for_pem_block(
     source: &Source,
-    label: &str,
-    der: &[u8],
-    pem_encrypted: bool,
+    block: &PemBlock,
     include_private_keys: bool,
     now_unix: i64,
 ) -> Option<Finding> {
-    match label {
-        "CERTIFICATE" => match cert::assess_certificate(der, now_unix) {
+    let der = match &block.payload {
+        PemPayload::Der(der) => Some(der.as_slice()),
+        PemPayload::PrivateB64(_) => None,
+    };
+    match block.label.as_str() {
+        "CERTIFICATE" => match cert::assess_certificate(der?, now_unix) {
             Ok(assessed) => Some(Finding {
                 source: source.clone(),
                 classification: assessed.classification,
@@ -325,15 +352,14 @@ fn finding_for_pem_block(
                 },
             }),
         },
-        "PRIVATE KEY"
-        | "ENCRYPTED PRIVATE KEY"
-        | "RSA PRIVATE KEY"
-        | "EC PRIVATE KEY"
-        | "DSA PRIVATE KEY" => {
+        label if is_private_key_label(label) => {
             if !include_private_keys {
                 return None;
             }
-            match parse_private_key_outer(der, Some(label), pem_encrypted) {
+            let PemPayload::PrivateB64(b64) = &block.payload else {
+                return None;
+            };
+            match classify_private_pem(label, b64.as_bytes(), block.encrypted_header) {
                 Some(key) => Some(key_finding(source.clone(), key)),
                 None => Some(Finding {
                     source: source.clone(),
@@ -346,13 +372,7 @@ fn finding_for_pem_block(
                 }),
             }
         }
-        "OPENSSH PRIVATE KEY" => {
-            if !include_private_keys {
-                return None;
-            }
-            parse_openssh_key(der).map(|key| key_finding(source.clone(), key))
-        }
-        "PUBLIC KEY" => public_key_finding(source.clone(), der),
+        "PUBLIC KEY" => public_key_finding(source.clone(), der?),
         "PKCS7" | "CMS" => Some(Finding {
             source: source.clone(),
             classification: Classification::Unknown,
@@ -465,6 +485,405 @@ fn key_finding(source: Source, key: AssessedKey) -> Finding {
     }
 }
 
+// --- Bounded private-key PEM classification --------------------------------
+//
+// Private PEM blocks are never fully decoded. Metadata is extracted
+// with incremental base64 decoding that stops before the private
+// component, so no decoded copy of private material ever exists and
+// the full private DER is never materialized. Decoded metadata
+// prefixes live in Zeroizing buffers.
+//
+// What each format needs, and why it is reachable without touching
+// private bytes:
+// * PKCS#1 / traditional DSA: algorithm known from the PEM label;
+//   nothing is decoded at all.
+// * PKCS#8 (plain): version + algorithm identifier precede the
+//   private octet string. Decoding stops at the end of the
+//   algorithm identifier; group overshoot can only reach the octet
+//   string header bytes, which are metadata.
+// * Encrypted PKCS#8: the PBES algorithm OID precedes the encrypted
+//   octet string.
+// * OpenSSH: cipher/KDF names and the public blob's algorithm name
+//   precede the private section.
+// * SEC1: the curve parameter [0] sits *after* the private octet
+//   string. Base64 decodes in 3-byte groups, so reaching [0] would
+//   require decoding groups that contain private bytes. Under the
+//   no-private-material guarantee the curve is therefore not read
+//   for SEC1 keys; they report as ECDSA with curve not declared.
+//   (PKCS#8 EC keys still report their curve: it is in the
+//   algorithm parameters, before the private component.)
+
+/// Sanity bound on decoded metadata. Real algorithm identifiers and
+/// OpenSSH headers are far below this; anything claiming more is
+/// malformed and reported as unparseable rather than decoded.
+const MAX_METADATA_BYTES: usize = 4096;
+/// Sanity bound on a PKCS#8 algorithm-identifier sequence.
+const MAX_ALG_ID_BYTES: usize = 1024;
+
+/// Incremental base64 decoder that materializes only a requested
+/// metadata prefix, group by group (4 chars -> 3 bytes).
+struct BoundedB64<'a> {
+    b64: &'a [u8],
+    decoded: Zeroizing<Vec<u8>>,
+    groups_decoded: usize,
+}
+
+impl<'a> BoundedB64<'a> {
+    fn new(b64: &'a [u8]) -> Self {
+        Self {
+            b64,
+            decoded: Zeroizing::new(Vec::new()),
+            groups_decoded: 0,
+        }
+    }
+
+    /// Upper bound on the total decoded size, from the encoded
+    /// length alone. Used to sanity-check declared DER lengths
+    /// without decoding the content they describe.
+    fn total_bytes_upper_bound(&self) -> usize {
+        self.b64.len() / 4 * 3
+    }
+
+    /// Decode groups until at least `up_to` prefix bytes are
+    /// available. Group granularity may overshoot `up_to` by up to
+    /// 2 bytes; callers use this only where the overshoot region is
+    /// metadata (see the section comment). Returns false when the
+    /// input is exhausted, malformed, or beyond the metadata bound.
+    fn ensure(&mut self, up_to: usize) -> bool {
+        if up_to > MAX_METADATA_BYTES {
+            return false;
+        }
+        while self.decoded.len() < up_to {
+            let start = self.groups_decoded * 4;
+            let Some(chunk) = self.b64.get(start..start + 4) else {
+                return false;
+            };
+            let mut buf = [0u8; 3];
+            match BASE64.decode_slice(chunk, &mut buf) {
+                Ok(n) if n > 0 => self.decoded.extend_from_slice(&buf[..n]),
+                _ => return false,
+            }
+            self.groups_decoded += 1;
+        }
+        true
+    }
+
+    fn prefix(&self) -> &[u8] {
+        &self.decoded
+    }
+
+    /// Read a DER TLV header at `offset`, decoding only header
+    /// bytes. The declared content is not decoded; callers decide
+    /// which content ranges are metadata and ensure those explicitly.
+    fn tlv_header(&mut self, offset: usize) -> Option<Tlv> {
+        if !self.ensure(offset + 2) {
+            return None;
+        }
+        let tag = self.decoded[offset];
+        if tag & 0x1f == 0x1f {
+            return None;
+        }
+        let first_len = self.decoded[offset + 1];
+        let (content_len, len_bytes) = if first_len < 0x80 {
+            (usize::from(first_len), 1)
+        } else {
+            let n = usize::from(first_len & 0x7f);
+            if n == 0 || n > 4 {
+                return None;
+            }
+            if !self.ensure(offset + 2 + n) {
+                return None;
+            }
+            let mut len = 0usize;
+            for i in 0..n {
+                len = (len << 8) | usize::from(self.decoded[offset + 2 + i]);
+            }
+            (len, 1 + n)
+        };
+        Some(Tlv {
+            tag,
+            header_len: 1 + len_bytes,
+            content_len,
+        })
+    }
+}
+
+/// Classify a private PEM block from outer metadata only, without
+/// decoding the private component.
+fn classify_private_pem(label: &str, b64: &[u8], pem_encrypted: bool) -> Option<AssessedKey> {
+    match label {
+        // Traditional formats declare their algorithm in the label;
+        // the body is private material and is not decoded at all.
+        "RSA PRIVATE KEY" => Some(label_only_key(
+            "PKCS#1",
+            "RSA",
+            Some(classify::OID_RSA_ENCRYPTION),
+            pem_encrypted,
+        )),
+        "DSA PRIVATE KEY" => Some(label_only_key(
+            "traditional DSA",
+            "DSA",
+            Some(classify::OID_DSA),
+            pem_encrypted,
+        )),
+        "EC PRIVATE KEY" if pem_encrypted => Some(sec1_curve_not_declared(true)),
+        "EC PRIVATE KEY" => classify_sec1_bounded(&mut BoundedB64::new(b64)),
+        "OPENSSH PRIVATE KEY" => classify_openssh_bounded(&mut BoundedB64::new(b64)),
+        // "PRIVATE KEY" / "ENCRYPTED PRIVATE KEY": structure decides.
+        _ => classify_pkcs8_bounded(&mut BoundedB64::new(b64)),
+    }
+}
+
+fn label_only_key(
+    format: &str,
+    algorithm: &str,
+    algorithm_oid: Option<&str>,
+    encrypted: bool,
+) -> AssessedKey {
+    AssessedKey {
+        info: PrivateKeyInfo {
+            format: format.into(),
+            algorithm: algorithm.into(),
+            algorithm_oid: algorithm_oid.map(str::to_string),
+            encrypted,
+        },
+        classification: Classification::Classical,
+    }
+}
+
+fn sec1_curve_not_declared(encrypted: bool) -> AssessedKey {
+    label_only_key(
+        "SEC1",
+        "ECDSA (curve not declared)",
+        Some(classify::OID_EC_PUBLIC_KEY),
+        encrypted,
+    )
+}
+
+/// PKCS#8, plain or encrypted, from the metadata prefix only.
+/// Decoding stops at the end of the algorithm identifier; the
+/// private (or encrypted) octet string is never decoded.
+fn classify_pkcs8_bounded(dec: &mut BoundedB64) -> Option<AssessedKey> {
+    let outer = dec.tlv_header(0)?;
+    if outer.tag != 0x30 {
+        return None;
+    }
+    let body = outer.header_len;
+    if body + outer.content_len > dec.total_bytes_upper_bound() + 2 {
+        return None;
+    }
+    let first = dec.tlv_header(body)?;
+    match first.tag {
+        // INTEGER version -> plain PKCS#8:
+        // SEQUENCE { INTEGER, SEQUENCE { OID, params? }, OCTET STRING }
+        0x02 => {
+            let alg_offset = body + first.total_len();
+            let alg_seq = dec.tlv_header(alg_offset)?;
+            if alg_seq.tag != 0x30 || alg_seq.content_len > MAX_ALG_ID_BYTES {
+                return None;
+            }
+            let alg_body = alg_offset + alg_seq.header_len;
+            let alg_end = alg_body + alg_seq.content_len;
+            let oid_tlv = dec.tlv_header(alg_body)?;
+            if oid_tlv.tag != 0x06 {
+                return None;
+            }
+            let oid_end = alg_body + oid_tlv.total_len();
+            if oid_end > alg_end || !dec.ensure(oid_end) {
+                return None;
+            }
+            let oid = oid_from_content(&dec.prefix()[alg_body + oid_tlv.header_len..oid_end])?;
+            // Optional parameters: for EC keys this is the curve OID.
+            // Parameters end at alg_end, before the private octet
+            // string, so ensuring them cannot reach private bytes.
+            let curve_oid = if oid == classify::OID_EC_PUBLIC_KEY && oid_end < alg_end {
+                let params = dec.tlv_header(oid_end)?;
+                if params.tag == 0x06 {
+                    let params_end = oid_end + params.total_len();
+                    if params_end <= alg_end && dec.ensure(params_end) {
+                        oid_from_content(&dec.prefix()[oid_end + params.header_len..params_end])
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let (name, classification) = classify::public_key_algorithm(&oid, curve_oid.as_deref());
+            Some(AssessedKey {
+                info: PrivateKeyInfo {
+                    format: "PKCS#8".into(),
+                    algorithm: name,
+                    algorithm_oid: Some(oid),
+                    encrypted: false,
+                },
+                classification,
+            })
+        }
+        // SEQUENCE first -> encrypted PKCS#8:
+        // SEQUENCE { SEQUENCE { OID PBES2, params }, OCTET STRING }
+        0x30 => {
+            if first.content_len > MAX_ALG_ID_BYTES {
+                return None;
+            }
+            let alg_body = body + first.header_len;
+            let oid_tlv = dec.tlv_header(alg_body)?;
+            if oid_tlv.tag != 0x06 {
+                return None;
+            }
+            let oid_end = alg_body + oid_tlv.total_len();
+            if oid_end > alg_body + first.content_len || !dec.ensure(oid_end) {
+                return None;
+            }
+            let oid = oid_from_content(&dec.prefix()[alg_body + oid_tlv.header_len..oid_end])?;
+            if matches!(
+                oid.as_str(),
+                OID_PBES2
+                    | OID_PBES1_MD5_DES
+                    | OID_PBES1_SHA1_DES
+                    | OID_PBES1_SHA1_RC2
+                    | OID_PBES1_SHA1_RC4
+            ) {
+                Some(AssessedKey {
+                    info: PrivateKeyInfo {
+                        format: "encrypted PKCS#8".into(),
+                        algorithm: "unknown (encrypted)".into(),
+                        algorithm_oid: None,
+                        encrypted: true,
+                    },
+                    classification: Classification::Unknown,
+                })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// SEC1 EC private key: `SEQUENCE { INTEGER 1, OCTET STRING private,
+/// [0] curve OID?, ... }`. Only the structure before the private
+/// octet string is verified, decoding strictly up to its tag; the
+/// curve in [0] is after the private component and is not read (see
+/// the section comment).
+fn classify_sec1_bounded(dec: &mut BoundedB64) -> Option<AssessedKey> {
+    let outer = dec.tlv_header(0)?;
+    if outer.tag != 0x30 {
+        return None;
+    }
+    let body = outer.header_len;
+    if body + outer.content_len > dec.total_bytes_upper_bound() + 2 {
+        return None;
+    }
+    let version = dec.tlv_header(body)?;
+    if version.tag != 0x02 {
+        return None;
+    }
+    // The private octet string tag follows the version. Ensuring its
+    // header could overshoot into private bytes via group
+    // granularity, so only the tag byte position is verified when it
+    // is already inside the decoded prefix; the label plus the
+    // verified outer structure are sufficient to classify.
+    let private_offset = body + version.total_len();
+    if dec.prefix().len() > private_offset && dec.prefix()[private_offset] != 0x04 {
+        return None;
+    }
+    Some(sec1_curve_not_declared(false))
+}
+
+/// OpenSSH private key: magic, cipher/KDF names and the public
+/// blob's algorithm name precede the private section. Decoding
+/// stops at the algorithm name; the private section is never
+/// decoded.
+fn classify_openssh_bounded(dec: &mut BoundedB64) -> Option<AssessedKey> {
+    const MAGIC: &[u8] = b"openssh-key-v1\0";
+    if !dec.ensure(MAGIC.len()) || &dec.prefix()[..MAGIC.len()] != MAGIC {
+        return None;
+    }
+    let mut offset = MAGIC.len();
+    let cipher = read_bounded_ssh_string(dec, &mut offset)?;
+    let encrypted = cipher.as_slice() != b"none";
+    // KDF name and options are metadata; skip by length.
+    skip_bounded_ssh_string(dec, &mut offset)?;
+    skip_bounded_ssh_string(dec, &mut offset)?;
+    if !dec.ensure(offset + 4) {
+        return None;
+    }
+    offset += 4; // number of keys
+    // Public blob: length-prefixed; only its first string (the
+    // algorithm name) is needed, not the whole blob.
+    let blob_len = read_bounded_u32(dec, &mut offset)?;
+    if blob_len > MAX_METADATA_BYTES {
+        return None;
+    }
+    let algorithm = read_bounded_ssh_string(dec, &mut offset)?;
+    let algorithm = std::str::from_utf8(&algorithm).ok()?;
+    let (name, classification) = openssh_algorithm(algorithm);
+    Some(AssessedKey {
+        info: PrivateKeyInfo {
+            format: "OpenSSH".into(),
+            algorithm: name,
+            algorithm_oid: None,
+            encrypted,
+        },
+        classification,
+    })
+}
+
+fn read_bounded_u32(dec: &mut BoundedB64, offset: &mut usize) -> Option<usize> {
+    if !dec.ensure(*offset + 4) {
+        return None;
+    }
+    let bytes = &dec.prefix()[*offset..*offset + 4];
+    *offset += 4;
+    Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize)
+}
+
+fn read_bounded_ssh_string(dec: &mut BoundedB64, offset: &mut usize) -> Option<Zeroizing<Vec<u8>>> {
+    let len = read_bounded_u32(dec, offset)?;
+    if len > MAX_METADATA_BYTES || !dec.ensure(*offset + len) {
+        return None;
+    }
+    let value = Zeroizing::new(dec.prefix()[*offset..*offset + len].to_vec());
+    *offset += len;
+    Some(value)
+}
+
+fn skip_bounded_ssh_string(dec: &mut BoundedB64, offset: &mut usize) -> Option<()> {
+    let len = read_bounded_u32(dec, offset)?;
+    if len > MAX_METADATA_BYTES {
+        return None;
+    }
+    // Content is metadata (KDF name/options); ensuring it keeps the
+    // prefix contiguous for what follows, within the metadata bound.
+    if !dec.ensure(*offset + len) {
+        return None;
+    }
+    *offset += len;
+    Some(())
+}
+
+fn openssh_algorithm(algorithm: &str) -> (String, Classification) {
+    match algorithm {
+        "ssh-rsa" => ("RSA".to_string(), Classification::Classical),
+        "ssh-dss" => ("DSA".to_string(), Classification::Classical),
+        "ssh-ed25519" | "sk-ssh-ed25519@openssh.com" => {
+            ("Ed25519".to_string(), Classification::Classical)
+        }
+        "ecdsa-sha2-nistp256" | "sk-ecdsa-sha2-nistp256@openssh.com" => {
+            ("ECDSA P-256".to_string(), Classification::Classical)
+        }
+        "ecdsa-sha2-nistp384" => ("ECDSA P-384".to_string(), Classification::Classical),
+        "ecdsa-sha2-nistp521" => ("ECDSA P-521".to_string(), Classification::Classical),
+        other => (
+            format!("unknown algorithm {other}"),
+            Classification::Unknown,
+        ),
+    }
+}
+
 // --- Private-key outer-structure parsing -----------------------------------
 //
 // Only the outer structure is navigated: sequence headers, the version
@@ -526,60 +945,13 @@ const OID_PBES1_SHA1_DES: &str = "1.2.840.113549.1.5.10";
 const OID_PBES1_SHA1_RC2: &str = "1.2.840.113549.1.5.11";
 const OID_PBES1_SHA1_RC4: &str = "1.2.840.113549.1.5.6";
 
-/// Classify a private key from its outer structure only.
-///
-/// `pem_label` is the PEM label when known; traditional formats
-/// (PKCS#1/SEC1) declare their algorithm only there.
-pub(crate) fn parse_private_key_outer(
-    der: &[u8],
-    pem_label: Option<&str>,
-    pem_encrypted: bool,
-) -> Option<AssessedKey> {
-    match pem_label {
-        Some("RSA PRIVATE KEY") => {
-            // PKCS#1: algorithm known from the label. The structure
-            // inside is private material and is not navigated at all.
-            return Some(AssessedKey {
-                info: PrivateKeyInfo {
-                    format: "PKCS#1".into(),
-                    algorithm: "RSA".into(),
-                    algorithm_oid: Some(classify::OID_RSA_ENCRYPTION.into()),
-                    encrypted: pem_encrypted,
-                },
-                classification: Classification::Classical,
-            });
-        }
-        Some("DSA PRIVATE KEY") => {
-            return Some(AssessedKey {
-                info: PrivateKeyInfo {
-                    format: "traditional DSA".into(),
-                    algorithm: "DSA".into(),
-                    algorithm_oid: Some(classify::OID_DSA.into()),
-                    encrypted: pem_encrypted,
-                },
-                classification: Classification::Classical,
-            });
-        }
-        Some("EC PRIVATE KEY") => {
-            if pem_encrypted {
-                // Traditionally encrypted: the body is ciphertext, so
-                // there is no outer structure to read. Algorithm from
-                // the label; curve unknown.
-                return Some(AssessedKey {
-                    info: PrivateKeyInfo {
-                        format: "SEC1".into(),
-                        algorithm: "ECDSA (curve not declared)".into(),
-                        algorithm_oid: Some(classify::OID_EC_PUBLIC_KEY.into()),
-                        encrypted: true,
-                    },
-                    classification: Classification::Classical,
-                });
-            }
-            return parse_sec1_outer(der, pem_encrypted);
-        }
-        _ => {}
-    }
-
+/// Classify a DER private key file from its outer structure only.
+/// The bytes are the file contents in their zeroized buffer; this
+/// reads slices of the outer structure and copies nothing from the
+/// private component. PEM private blocks go through
+/// [`classify_private_pem`] instead, which never decodes the
+/// private component at all.
+pub(crate) fn parse_private_key_outer(der: &[u8]) -> Option<AssessedKey> {
     // PKCS#8 (plain or encrypted): SEQUENCE { ... }
     let outer = read_tlv(der, 0)?;
     if outer.tag != 0x30 {
@@ -660,58 +1032,10 @@ pub(crate) fn parse_private_key_outer(
     }
 }
 
-/// SEC1 EC private key outer structure:
-/// `SEQUENCE { INTEGER 1, OCTET STRING private, [0] curve OID?, ... }`.
-/// The private octet string is skipped by length; its bytes are never
-/// interpreted.
-fn parse_sec1_outer(der: &[u8], pem_encrypted: bool) -> Option<AssessedKey> {
-    let outer = read_tlv(der, 0)?;
-    if outer.tag != 0x30 {
-        return None;
-    }
-    let body = outer.content(der, 0);
-    let version = read_tlv(body, 0)?;
-    if version.tag != 0x02 {
-        return None;
-    }
-    let private_offset = version.total_len();
-    let private = read_tlv(body, private_offset)?;
-    if private.tag != 0x04 {
-        return None;
-    }
-    // Skip the private component by length only.
-    let mut offset = private_offset + private.total_len();
-    let mut curve_oid = None;
-    while offset < body.len() {
-        let Some(tlv) = read_tlv(body, offset) else {
-            break;
-        };
-        if tlv.tag == 0xa0 {
-            // [0] EXPLICIT parameters: contains the curve OID.
-            let inner = tlv.content(body, offset);
-            if let Some(oid_tlv) = read_tlv(inner, 0) {
-                if oid_tlv.tag == 0x06 {
-                    curve_oid = oid_from_content(oid_tlv.content(inner, 0));
-                }
-            }
-            break;
-        }
-        offset += tlv.total_len();
-    }
-    let (name, classification) =
-        classify::public_key_algorithm(classify::OID_EC_PUBLIC_KEY, curve_oid.as_deref());
-    Some(AssessedKey {
-        info: PrivateKeyInfo {
-            format: "SEC1".into(),
-            algorithm: name,
-            algorithm_oid: Some(classify::OID_EC_PUBLIC_KEY.into()),
-            encrypted: pem_encrypted,
-        },
-        classification,
-    })
-}
-
-/// OpenSSH private key outer structure:
+/// OpenSSH private key outer structure in a raw (non-PEM) file.
+/// Reads slices of the zeroized file buffer and stops before the
+/// private section; nothing is copied from it.
+///
 /// `openssh-key-v1\0`, then length-prefixed strings: cipher name, KDF
 /// name, KDF options, key count, public key blob (whose first string
 /// is the algorithm name). Parsing stops before the private section.
@@ -731,22 +1055,7 @@ fn parse_openssh_key(bytes: &[u8]) -> Option<AssessedKey> {
     let algorithm = std::str::from_utf8(algorithm).ok()?;
 
     let encrypted = cipher != b"none";
-    let (name, classification) = match algorithm {
-        "ssh-rsa" => ("RSA".to_string(), Classification::Classical),
-        "ssh-dss" => ("DSA".to_string(), Classification::Classical),
-        "ssh-ed25519" | "sk-ssh-ed25519@openssh.com" => {
-            ("Ed25519".to_string(), Classification::Classical)
-        }
-        "ecdsa-sha2-nistp256" | "sk-ecdsa-sha2-nistp256@openssh.com" => {
-            ("ECDSA P-256".to_string(), Classification::Classical)
-        }
-        "ecdsa-sha2-nistp384" => ("ECDSA P-384".to_string(), Classification::Classical),
-        "ecdsa-sha2-nistp521" => ("ECDSA P-521".to_string(), Classification::Classical),
-        other => (
-            format!("unknown algorithm {other}"),
-            Classification::Unknown,
-        ),
-    };
+    let (name, classification) = openssh_algorithm(algorithm);
     Some(AssessedKey {
         info: PrivateKeyInfo {
             format: "OpenSSH".into(),
@@ -788,11 +1097,16 @@ mod tests {
     #[test]
     fn extract_pem_blocks_includes_private_keys_when_asked() {
         let blocks = extract_pem_blocks(MIXED_PEM, true);
-        let labels: Vec<&str> = blocks.iter().map(|(label, _, _)| label.as_str()).collect();
+        let labels: Vec<&str> = blocks.iter().map(|b| b.label.as_str()).collect();
         assert_eq!(
             labels,
             ["CERTIFICATE", "PRIVATE KEY", "OPENSSH PRIVATE KEY"]
         );
+        // Private blocks are carried as base64 text, never decoded
+        // during extraction.
+        assert!(matches!(blocks[0].payload, PemPayload::Der(_)));
+        assert!(matches!(blocks[1].payload, PemPayload::PrivateB64(_)));
+        assert!(matches!(blocks[2].payload, PemPayload::PrivateB64(_)));
     }
 
     #[test]
@@ -801,7 +1115,30 @@ mod tests {
         // label before any base64 decoding: only the certificate
         // block is extracted.
         let blocks = extract_pem_blocks(MIXED_PEM, false);
-        let labels: Vec<&str> = blocks.iter().map(|(label, _, _)| label.as_str()).collect();
+        let labels: Vec<&str> = blocks.iter().map(|b| b.label.as_str()).collect();
         assert_eq!(labels, ["CERTIFICATE"]);
+    }
+
+    #[test]
+    fn bounded_b64_decodes_only_requested_prefix() {
+        // 30 bytes of 0xaa, base64-encoded, with a malformed tail
+        // group appended. A bounded prefix decode must succeed
+        // without ever touching the tail.
+        let b64 = BASE64.encode([0xaau8; 30]);
+        let mut with_tail = b64.into_bytes();
+        with_tail.extend_from_slice(b"====");
+        let mut dec = BoundedB64::new(&with_tail);
+        assert!(dec.ensure(10));
+        // Group granularity: 10 bytes requested, 12 decoded.
+        assert_eq!(dec.prefix().len(), 12);
+        assert!(dec.prefix().iter().all(|b| *b == 0xaa));
+        // The metadata bound refuses absurd requests.
+        assert!(!dec.ensure(MAX_METADATA_BYTES + 1));
+    }
+
+    #[test]
+    fn bounded_b64_rejects_malformed_prefix() {
+        let mut dec = BoundedB64::new(b"====");
+        assert!(!dec.ensure(1));
     }
 }

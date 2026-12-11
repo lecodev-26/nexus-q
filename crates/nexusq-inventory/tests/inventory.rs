@@ -77,8 +77,8 @@ fn encrypted_pkcs8_der() -> Vec<u8> {
 }
 
 /// Synthetic SEC1 outer structure with a P-256 curve parameter. The
-/// private octet string is filler; the scanner must skip it by length
-/// and never interpret it.
+/// private octet string is filler; the scanner must never decode it,
+/// and therefore does not read the curve parameter after it.
 fn sec1_p256_der() -> Vec<u8> {
     let mut der = vec![0x30, 0x31]; // SEQUENCE, 49 bytes
     der.extend_from_slice(&[0x02, 0x01, 0x01]); // INTEGER 1
@@ -202,13 +202,19 @@ fn disk_scan_classifies_certs_and_keys() {
         .expect("PKCS#1 finding");
     assert!(matches!(&pkcs1.detail, Detail::PrivateKey(info) if info.algorithm == "RSA"));
 
-    // SEC1 curve comes from the outer parameter, private bytes skipped.
+    // SEC1 curve sits after the private component; reaching it
+    // would require decoding base64 groups that contain private
+    // bytes, so under the no-private-material guarantee it is not
+    // read. Classification is unaffected.
     let sec1 = report
         .findings
         .iter()
         .find(|f| matches!(&f.detail, Detail::PrivateKey(info) if info.format == "SEC1"))
         .expect("SEC1 finding");
-    assert!(matches!(&sec1.detail, Detail::PrivateKey(info) if info.algorithm == "ECDSA P-256"));
+    assert!(
+        matches!(&sec1.detail, Detail::PrivateKey(info) if info.algorithm == "ECDSA (curve not declared)")
+    );
+    assert_eq!(sec1.classification, Classification::Classical);
 
     // Encrypted keys are flagged encrypted; algorithm unknown for
     // encrypted PKCS#8, known for OpenSSH.
@@ -508,4 +514,63 @@ fn tls_probe_invalid_handshake_signature() {
     assert_eq!(finding.classification, Classification::Unknown);
     assert_eq!(finding.priority, Priority::High);
     assert!(finding.reason.contains("did not verify"));
+}
+
+/// Bounded decoding proof: a PKCS#8 PEM whose base64 is corrupted
+/// after the algorithm identifier still classifies, because the
+/// private component region is never decoded. A full decode of this
+/// block would fail.
+#[test]
+fn pkcs8_classifies_without_decoding_private_component() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_cert, key) = self_signed(&rcgen::PKCS_ECDSA_P256_SHA256, "bounded-test");
+    let pem = key.serialize_pem();
+    let b64: String = pem
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect();
+    // EC P-256 PKCS#8 metadata (version + algorithm identifier with
+    // curve parameter) is the first 27 DER bytes = 36 base64 chars.
+    // Corrupt the group right after it, keeping the encoded length:
+    // a full decode would fail, bounded metadata decoding must not.
+    let mut corrupted_b64 = b64.clone();
+    corrupted_b64.replace_range(36..40, "====");
+    let corrupted =
+        format!("-----BEGIN PRIVATE KEY-----\n{corrupted_b64}\n-----END PRIVATE KEY-----\n");
+    write(dir.path(), "key.pem", corrupted);
+
+    let report = run_inventory(&InventoryOptions {
+        paths: vec![dir.path().to_path_buf()],
+        ..InventoryOptions::default()
+    })
+    .unwrap();
+    assert_eq!(report.findings.len(), 1);
+    assert!(matches!(
+        &report.findings[0].detail,
+        Detail::PrivateKey(info) if info.algorithm == "ECDSA P-256" && info.format == "PKCS#8"
+    ));
+    assert_eq!(report.findings[0].classification, Classification::Classical);
+}
+
+/// OpenSSH keys in PEM form go through bounded decoding too: only
+/// the header and public-blob algorithm name are decoded.
+#[test]
+fn openssh_pem_classifies_from_metadata_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "id_ed25519.pem",
+        pem("OPENSSH PRIVATE KEY", &openssh_ed25519()),
+    );
+
+    let report = run_inventory(&InventoryOptions {
+        paths: vec![dir.path().to_path_buf()],
+        ..InventoryOptions::default()
+    })
+    .unwrap();
+    assert_eq!(report.findings.len(), 1);
+    assert!(matches!(
+        &report.findings[0].detail,
+        Detail::PrivateKey(info) if info.algorithm == "Ed25519" && info.encrypted
+    ));
 }

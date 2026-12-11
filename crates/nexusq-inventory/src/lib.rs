@@ -14,8 +14,10 @@
 //!   together, in this independent crate so the logic stays reusable
 //!   and the CLI stays thin.
 //! * Private keys are classified by outer-structure metadata only.
-//!   Private material is never accessed: not parsed, not copied, not
-//!   logged, not reported. Encrypted containers are reported by
+//!   Private material is never accessed: not decoded, not parsed,
+//!   not copied, not logged, not reported. PEM private blocks are
+//!   read with bounded incremental decoding that stops before the
+//!   private component. Encrypted containers are reported by
 //!   format and never opened.
 //! * The TLS probe is observational. It records what an endpoint
 //!   supports and presents, never fails a handshake for trust
