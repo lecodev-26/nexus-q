@@ -1716,6 +1716,7 @@ dependencies = [
  "clap",
  "hex",
  "nexusq-core",
+ "nexusq-inventory",
  "rpassword",
  "serde_json",
  "tempfile",
@@ -1819,6 +1820,26 @@ dependencies = [
  "signature",
  "thiserror",
  "tokio",
+ "x509-cert",
+ "zeroize",
+]
+
+[[package]]
+name = "nexusq-inventory"
+version = "4.1.2"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "nexusq-x509",
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "time",
  "x509-cert",
  "zeroize",
 ]

@@ -228,7 +228,7 @@ The reference document is [`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md). Planne
 - Cross-compilation to RISC-V verified.
 - Storage: HMAC-authenticated audit log with rollback anchoring, backup bundle, storage DB.
 - Policy engine with deny-by-default.
-- CLI covering vault, key, data, sign, identity, credential and audit commands.
+- CLI covering vault, key, data, sign, identity, credential, audit and classical-cryptography inventory commands.
 
 <div align="center">
 
