@@ -20,6 +20,7 @@ members = [
     "crates/nexusq-ha",
     "crates/nexusq-pki-cluster",
     "crates/nexusq-admin",
+    "crates/nexusq-inventory",
     "crates/nexusq",
 ]
 
@@ -36,6 +37,7 @@ nexusq-kernels = { path = "crates/nexusq-kernels" }
 
 [workspace.dependencies]
 nexusq-core = { path = "crates/nexusq-core", version = "4.1.2" }
+nexusq-inventory = { path = "crates/nexusq-inventory", version = "4.1.2" }
 
 thiserror = "2"
 

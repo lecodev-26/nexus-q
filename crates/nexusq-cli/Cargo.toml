@@ -19,6 +19,7 @@ native-backend-portable = ["nexusq-core/native-backend-portable"]
 
 [dependencies]
 nexusq-core = { workspace = true }
+nexusq-inventory = { workspace = true }
 thiserror = { workspace = true }
 clap = { workspace = true }
 serde_json = { workspace = true }

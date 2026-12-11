@@ -286,6 +286,18 @@ nexusq --version
 
 ```
 
+**Inventory:**
+```
+nexusq inventory [path...] [--tls <host[:port]>]... [--timeout-secs <n>] [--no-keys] [--redact]
+```
+
+Classical-cryptography inventory for migration planning: certificates
+and keys under the supplied paths, plus observational probing of the
+supplied TLS endpoints. Paths and endpoints are always explicit.
+Private keys are classified by outer-structure metadata only; private
+material is never accessed. Exit code is 0 when the inventory
+completed — findings are data, not failure. See `docs/INVENTORY.md`.
+
 ### 6.3 Exit codes
 
 | Code | Meaning |

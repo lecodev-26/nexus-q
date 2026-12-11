@@ -43,6 +43,34 @@ pub struct HealthArgs {
 /// Arguments for diagnostics. This is intentionally read-only.
 pub type DiagnosticsArgs = HealthArgs;
 
+/// Arguments for `nexusq inventory`.
+///
+/// Paths and endpoints are always explicit: there is no default scan
+/// root and no network discovery. Private keys are classified by
+/// outer-structure metadata only; private material is never accessed.
+#[derive(Debug, Args)]
+pub struct InventoryArgs {
+    /// Files or directories to scan for certificates and keys.
+    pub paths: Vec<PathBuf>,
+
+    /// TLS endpoint to probe (`host` or `host:port`); repeatable.
+    #[arg(long = "tls", value_name = "HOST[:PORT]")]
+    pub tls_endpoints: Vec<String>,
+
+    /// Per-attempt timeout for TLS probing, in seconds.
+    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..=120))]
+    pub timeout_secs: u64,
+
+    /// Do not report private keys.
+    #[arg(long)]
+    pub no_keys: bool,
+
+    /// Strip paths, names and hostnames from the report so it can be
+    /// shared without revealing them.
+    #[arg(long)]
+    pub redact: bool,
+}
+
 /// Output format for command results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
@@ -91,6 +119,9 @@ pub enum Command {
     /// Inspect and verify the audit log.
     #[command(subcommand)]
     Audit(AuditCommand),
+
+    /// Inventory classical cryptography on disk and on TLS endpoints.
+    Inventory(InventoryArgs),
 }
 
 // =============================================================================
