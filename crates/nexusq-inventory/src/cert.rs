@@ -126,13 +126,13 @@ fn cert_priority(
             format!("weak signature algorithm {sig_name}; reissue with a modern algorithm"),
         );
     }
-    if let Some(bits) = rsa_bits {
-        if bits < 2048 {
-            return (
-                Priority::High,
-                format!("RSA-{bits} is below the 2048-bit floor; replace and migrate"),
-            );
-        }
+    if let Some(bits) = rsa_bits
+        && bits < 2048
+    {
+        return (
+            Priority::High,
+            format!("RSA-{bits} is below the 2048-bit floor; replace and migrate"),
+        );
     }
     let base = match classification {
         Classification::Classical => (

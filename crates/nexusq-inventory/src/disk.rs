@@ -192,11 +192,9 @@ fn scan_file(path: &Path, include_private_keys: bool, now_unix: i64, scan: &mut 
             });
             return;
         }
-        if include_private_keys {
-            if let Some(key) = parse_private_key_outer(&bytes) {
-                scan.findings.push(key_finding(source, key));
-                return;
-            }
+        if include_private_keys && let Some(key) = parse_private_key_outer(&bytes) {
+            scan.findings.push(key_finding(source, key));
+            return;
         }
         if is_crypto_extension(&ext) {
             scan.findings.push(Finding {
@@ -209,10 +207,8 @@ fn scan_file(path: &Path, include_private_keys: bool, now_unix: i64, scan: &mut 
                 },
             });
         }
-    } else if include_private_keys {
-        if let Some(key) = parse_openssh_key(&bytes) {
-            scan.findings.push(key_finding(source, key));
-        }
+    } else if include_private_keys && let Some(key) = parse_openssh_key(&bytes) {
+        scan.findings.push(key_finding(source, key));
     }
 }
 
@@ -398,12 +394,11 @@ fn public_key_finding(source: Source, der: &[u8]) -> Option<Finding> {
         .and_then(|params| params.decode_as::<ObjectIdentifier>().ok())
         .map(|o| o.to_string());
     let (mut name, classification) = classify::public_key_algorithm(&oid, curve_oid.as_deref());
-    if oid == classify::OID_RSA_ENCRYPTION || oid == classify::OID_RSA_PSS {
-        if let Some(bits) =
+    if (oid == classify::OID_RSA_ENCRYPTION || oid == classify::OID_RSA_PSS)
+        && let Some(bits) =
             cert::rsa_bits_from_spki_bytes(spki.subject_public_key.as_bytes().unwrap_or(&[]))
-        {
-            name = format!("{name}-{bits}");
-        }
+    {
+        name = format!("{name}-{bits}");
     }
     let (priority, reason) = match classification {
         Classification::Classical => (
