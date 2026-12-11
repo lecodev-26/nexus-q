@@ -143,8 +143,23 @@ jobs:
               reachable.add(cur)
               stack.extend(edges(nodes[cur]))
 
+          # Unique bom-refs: the root component must not collide with
+          # the workspace nexusq package, and same name+version from
+          # different sources must stay distinguishable.
+          from collections import Counter
+          import hashlib
+          name_version = Counter(
+              (packages[i]["name"], packages[i]["version"]) for i in reachable)
+
           def ref(p):
-              return f"pkg:cargo/{p['name']}@{p['version']}"
+              base = f"pkg:cargo/{p['name']}@{p['version']}"
+              if name_version[(p["name"], p["version"])] > 1:
+                  origin = p.get("source") or p["manifest_path"]
+                  digest = hashlib.sha256(origin.encode()).hexdigest()[:12]
+                  return f"{base}?source={digest}"
+              return base
+
+          ROOT_REF = "urn:nexusq:release:4.2.0:root"
 
           components = []
           for pid in sorted(reachable, key=lambda i: (packages[i]["name"], packages[i]["version"])):
@@ -168,6 +183,10 @@ jobs:
           for pid in sorted(reachable, key=lambda i: (packages[i]["name"], packages[i]["version"])):
               deps = sorted({ref(packages[d]) for d in edges(nodes[pid]) if d in reachable})
               dependencies.append({"ref": ref(packages[pid]), "dependsOn": deps})
+          dependencies.append({
+              "ref": ROOT_REF,
+              "dependsOn": sorted({ref(packages[m]) for m in members if m in reachable}),
+          })
 
           bom = {
               "bomFormat": "CycloneDX",
@@ -177,7 +196,7 @@ jobs:
               "metadata": {
                   "component": {
                       "type": "application",
-                      "bom-ref": "pkg:cargo/nexusq@4.2.0",
+                      "bom-ref": ROOT_REF,
                       "name": "nexusq",
                       "version": "4.2.0",
                   }
