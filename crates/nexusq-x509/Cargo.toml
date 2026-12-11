@@ -1,9 +1,13 @@
 [package]
 name = "nexusq-x509"
-version = "4.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-x509"
+keywords = ["post-quantum", "x509", "certificate", "pki", "ml-dsa"]
+categories = ["cryptography"]
 repository.workspace = true
 description = "RFC 5280 X.509 certificate issuance with post-quantum signatures for NexusQ"
 exclude = ["interop/**"]

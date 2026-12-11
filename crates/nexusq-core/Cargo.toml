@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-core"
+readme = "README.md"
+keywords = ["post-quantum", "cryptography", "vault", "encryption", "pqc"]
+categories = ["cryptography"]
 repository.workspace = true
 
 [features]

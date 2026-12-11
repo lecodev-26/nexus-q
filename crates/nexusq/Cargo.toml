@@ -1,11 +1,15 @@
 [package]
 name = "nexusq"
 description = "Metacrate for NEXUS-Q: pulls in the full Rust library stack (core, kernels, ML-KEM, ML-DSA) with one dependency"
-version = "4.2.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq"
+keywords = ["post-quantum", "cryptography", "ml-kem", "ml-dsa", "pqc"]
+categories = ["cryptography"]
 repository.workspace = true
 readme = "README.md"
 

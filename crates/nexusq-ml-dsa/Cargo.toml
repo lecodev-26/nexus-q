@@ -4,14 +4,16 @@ description = """
 NEXUS-Q fork of the pure Rust ML-DSA (FIPS 204, formerly CRYSTALS-Dilithium)
 implementation from RustCrypto, with optional NEXUS-Q kernel integration
 """
-version = "4.2.0"
+version.workspace = true
 edition = "2024"
 rust-version = "1.85"
-license = "Apache-2.0 OR MIT"
+license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-ml-dsa"
 readme = "README.md"
 repository = "https://github.com/lecodev-26/nexus-q"
-categories = ["cryptography"]
-keywords = ["crypto", "signature"]
+categories = ["cryptography", "no-std"]
+keywords = ["post-quantum", "ml-dsa", "dilithium", "signature", "lattice"]
 # Exclude these large files in published crate:
 exclude = [
     "tests/key-gen.json",

@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-admin"
+keywords = ["pki", "rbac", "audit", "snapshots", "operations"]
+categories = ["cryptography"]
 repository.workspace = true
 description = "RBAC, encrypted HA snapshots, and tamper-evident operational audit for NexusQ"
 

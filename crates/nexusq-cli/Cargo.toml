@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-cli"
+readme = "README.md"
+keywords = ["post-quantum", "cryptography", "cli", "pqc", "inventory"]
+categories = ["cryptography", "command-line-utilities"]
 repository.workspace = true
 
 [[bin]]

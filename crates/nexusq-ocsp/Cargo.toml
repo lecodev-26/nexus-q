@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/nexusq-ocsp"
+keywords = ["post-quantum", "ocsp", "x509", "pki", "crl"]
+categories = ["cryptography"]
 repository.workspace = true
 description = "Post-quantum OCSP response and X.509 CRL issuance for NexusQ"
 
