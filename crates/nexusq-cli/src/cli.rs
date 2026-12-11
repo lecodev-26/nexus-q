@@ -61,7 +61,7 @@ pub struct InventoryArgs {
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..=120))]
     pub timeout_secs: u64,
 
-    /// Do not report private keys.
+    /// Omit private keys entirely (private blocks are not decoded).
     #[arg(long)]
     pub no_keys: bool,
 

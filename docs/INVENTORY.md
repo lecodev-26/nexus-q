@@ -52,8 +52,8 @@ TLS 1.2 support, negotiated version and cipher suite, ALPN, and the
 presented certificate chain with the same classification as disk
 certificates.
 
-The probe is **observational**. It records the presented chain and
-the handshake-signature result but never fails a handshake for trust
+The probe is **observational** with respect to chain trust. It
+records the presented chain but never fails a handshake for trust
 reasons: a scanner that refuses to look at a self-signed or expired
 certificate cannot inventory it. Trust facts (chain length, leaf
 self-signed/expired, hostname match, handshake signature) are
@@ -61,6 +61,12 @@ reported in a separate `trust` section. **Chain validation against a
 root store is not performed**; the report states
 `validation: "not_evaluated"` so the trust section is never mistaken
 for a trust decision.
+
+The handshake signature is not chain trust: it is the endpoint's
+proof of possession of the leaf key. If it does not verify, the
+attempt fails — the presented chain and the failed verification are
+still recorded, but no configuration is reported as supported and
+the endpoint is classified unknown with high priority.
 
 ## Classification and priority
 
@@ -97,7 +103,10 @@ modulus lives inside the private structure, so reading it would mean
 accessing private material. Read RSA size from the matching
 certificate, where it is public data and is reported.
 
-`--no-keys` suppresses private-key findings entirely.
+`--no-keys` omits private keys entirely: private PEM blocks are not
+even base64-decoded, and DER/OpenSSH key structures are not
+examined. Every intermediate buffer that may hold key material —
+file contents, collected base64, decoded DER — is zeroized on drop.
 
 ## Output control and redaction
 

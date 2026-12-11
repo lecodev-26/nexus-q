@@ -9,11 +9,20 @@
 //! X25519MLKEM768, the only group it was offered.
 //!
 //! The probe is observational. Its certificate verifier records the
-//! presented chain and the handshake-signature result but never fails
-//! the handshake for trust reasons: a scanner that refuses to look at
-//! a self-signed or expired certificate cannot inventory it. Trust
-//! facts are reported separately in [`TrustFacts`]; chain validation
-//! against a root store is not performed in v1 and the report says so.
+//! presented chain but never fails the handshake for trust reasons:
+//! a scanner that refuses to look at a self-signed or expired
+//! certificate cannot inventory it. Trust facts are reported
+//! separately in [`TrustFacts`]; chain validation against a root
+//! store is not performed in v1 and the report says so.
+//!
+//! The handshake signature is different from chain trust: it is the
+//! endpoint's proof of possession of the leaf key. An invalid
+//! signature fails the attempt, so a handshake is only ever reported
+//! as completed — and a configuration only ever reported as
+//! supported — when the signature actually verified. The presented
+//! chain and the failed verification are still recorded, so the
+//! observation is kept without presenting an invalid handshake as
+//! valid.
 //!
 //! Nothing is logged. Errors are reduced to a failure class
 //! (`connection failed`, `handshake failed`, `timed out`) so no
@@ -177,17 +186,18 @@ impl ServerCertVerifier for RecordingVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, RustlsError> {
-        let ok = rustls::crypto::verify_tls12_signature(
+        let result = rustls::crypto::verify_tls12_signature(
             message,
             cert,
             dss,
             &self.provider.signature_verification_algorithms,
-        )
-        .is_ok();
+        );
         if let Ok(mut slot) = self.signature_verified.lock() {
-            *slot = Some(ok);
+            *slot = Some(result.is_ok());
         }
-        Ok(HandshakeSignatureValid::assertion())
+        // Record the observation, but propagate the failure: an
+        // invalid handshake signature must not complete the attempt.
+        result
     }
 
     fn verify_tls13_signature(
@@ -196,17 +206,18 @@ impl ServerCertVerifier for RecordingVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, RustlsError> {
-        let ok = rustls::crypto::verify_tls13_signature(
+        let result = rustls::crypto::verify_tls13_signature(
             message,
             cert,
             dss,
             &self.provider.signature_verification_algorithms,
-        )
-        .is_ok();
+        );
         if let Ok(mut slot) = self.signature_verified.lock() {
-            *slot = Some(ok);
+            *slot = Some(result.is_ok());
         }
-        Ok(HandshakeSignatureValid::assertion())
+        // Record the observation, but propagate the failure: an
+        // invalid handshake signature must not complete the attempt.
+        result
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -302,19 +313,24 @@ fn attempt(endpoint: &TlsEndpoint, kind: AttemptKind, timeout: Duration) -> Atte
     };
     while conn.is_handshaking() {
         if let Err(err) = conn.complete_io(&mut stream) {
-            let class = match err.kind() {
-                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "timed out",
-                _ => "handshake failed",
-            };
             // Even a failed handshake may have presented a chain;
             // keep it for the inventory.
-            let mut failed = Attempt::failed(class, true);
+            let mut failed = Attempt::failed("handshake failed", true);
             if let Ok(chain) = verifier.chain.lock() {
                 failed.chain.clone_from(&chain);
             }
             if let Ok(sig) = verifier.signature_verified.lock() {
                 failed.signature_verified = *sig;
             }
+            failed.error = Some(match err.kind() {
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "timed out",
+                // The endpoint negotiated but its proof of possession
+                // did not verify; say so instead of a generic failure.
+                _ if failed.signature_verified == Some(false) => {
+                    "handshake signature did not verify"
+                }
+                _ => "handshake failed",
+            });
             return failed;
         }
     }
@@ -416,6 +432,9 @@ pub(crate) fn probe_endpoint(endpoint: &TlsEndpoint, timeout: Duration, now_unix
     };
 
     let leaf_expired = info.trust.as_ref().is_some_and(|t| t.leaf_expired);
+    let signature_invalid = [&hybrid, &classical, &tls12]
+        .iter()
+        .any(|a| a.signature_verified == Some(false));
     let (classification, priority, reason) = endpoint_verdict(
         reachable,
         any_completed,
@@ -424,6 +443,7 @@ pub(crate) fn probe_endpoint(endpoint: &TlsEndpoint, timeout: Duration, now_unix
         tls12.completed,
         leaf_classification,
         leaf_expired,
+        signature_invalid,
     );
 
     Finding {
@@ -444,12 +464,24 @@ fn endpoint_verdict(
     tls12: bool,
     leaf: Classification,
     leaf_expired: bool,
+    signature_invalid: bool,
 ) -> (Classification, Priority, String) {
     if !reachable {
         return (
             Classification::Unknown,
             Priority::Low,
             "endpoint unreachable; could not inventory its TLS configuration".into(),
+        );
+    }
+    if signature_invalid && !any_completed {
+        // The endpoint negotiated and presented a chain, but its
+        // proof of possession did not verify. Nothing it offered can
+        // be reported as supported; the observation is recorded in
+        // the chain and trust facts.
+        return (
+            Classification::Unknown,
+            Priority::High,
+            "endpoint presented a certificate chain but the handshake signature did not verify; treat as untrusted and investigate".into(),
         );
     }
     if !any_completed {
@@ -459,6 +491,26 @@ fn endpoint_verdict(
             "no TLS handshake completed; review the endpoint manually".into(),
         );
     }
+    let (classification, priority, mut reason) =
+        completed_verdict(hybrid, classical, tls12, leaf, leaf_expired);
+    if signature_invalid {
+        // One configuration verified, another presented an invalid
+        // signature. Keep the verified classification, but never
+        // report the endpoint as needing no attention.
+        reason.push_str("; another handshake attempt presented an invalid signature");
+        return (classification, priority.min(Priority::Medium), reason);
+    }
+    (classification, priority, reason)
+}
+
+/// Verdict from completed (signature-verified) handshakes only.
+fn completed_verdict(
+    hybrid: bool,
+    classical: bool,
+    tls12: bool,
+    leaf: Classification,
+    leaf_expired: bool,
+) -> (Classification, Priority, String) {
     if leaf_expired {
         return (
             if hybrid {

@@ -58,8 +58,9 @@ pub struct InventoryOptions {
     pub tls_endpoints: Vec<TlsEndpoint>,
     /// Per-attempt timeout for TLS probing.
     pub timeout: Duration,
-    /// Report private keys (metadata only). When false, private-key
-    /// findings are suppressed entirely.
+    /// Report private keys (metadata only). When false, private keys
+    /// are omitted entirely: private PEM blocks are not decoded and
+    /// key structures are not examined.
     pub include_private_keys: bool,
     /// Strip paths, distinguished names, SAN names and hostnames from
     /// the report so it can be shared safely.

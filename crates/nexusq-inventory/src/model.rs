@@ -306,8 +306,10 @@ pub struct TrustFacts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hostname_matches: Option<bool>,
     /// Whether the handshake signature verified against the leaf key.
-    /// `None` when verification could not be attempted (e.g. an
-    /// algorithm the probe cannot verify).
+    /// An invalid signature fails the attempt, so a completed
+    /// handshake always has `Some(true)` here. `None` when no
+    /// signature was presented or verification could not be
+    /// attempted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub handshake_signature_verified: Option<bool>,
     /// Always `not_evaluated` in v1: no chain building to a root store.

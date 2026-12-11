@@ -48,9 +48,9 @@ pub(crate) struct DiskScan {
 }
 
 /// Scan the given roots. A root may be a file or a directory.
-/// `include_private_keys` false suppresses private-key findings
-/// entirely (the files are still not opened for key material; they
-/// are simply not reported).
+/// `include_private_keys` false omits private keys entirely: private
+/// PEM blocks are not even base64-decoded, and DER/OpenSSH key
+/// structures are not examined.
 pub(crate) fn scan_paths(roots: &[PathBuf], include_private_keys: bool, now_unix: i64) -> DiskScan {
     let mut scan = DiskScan {
         findings: Vec::new(),
@@ -163,7 +163,7 @@ fn scan_file(path: &Path, include_private_keys: bool, now_unix: i64, scan: &mut 
     let bytes = Zeroizing::new(bytes);
     scan.files_scanned += 1;
 
-    let pem_blocks = extract_pem_blocks(&bytes);
+    let pem_blocks = extract_pem_blocks(&bytes, include_private_keys);
     if !pem_blocks.is_empty() {
         for (label, der, pem_encrypted) in pem_blocks {
             if let Some(finding) = finding_for_pem_block(
@@ -224,16 +224,41 @@ fn is_crypto_extension(ext: &str) -> bool {
     )
 }
 
+/// PEM labels that carry private key material.
+fn is_private_key_label(label: &str) -> bool {
+    matches!(
+        label,
+        "PRIVATE KEY"
+            | "ENCRYPTED PRIVATE KEY"
+            | "RSA PRIVATE KEY"
+            | "EC PRIVATE KEY"
+            | "DSA PRIVATE KEY"
+            | "OPENSSH PRIVATE KEY"
+    )
+}
+
 /// Extract `(label, der, encrypted_header)` for every PEM block.
 /// Traditional encrypted keys carry `Proc-Type: 4,ENCRYPTED` headers
 /// before a blank line; only lines that are entirely base64 are
 /// decoded, so headers never corrupt the payload. Malformed blocks
 /// are skipped; a file with a PEM header but no decodable block
 /// yields no blocks and falls through to DER handling.
-fn extract_pem_blocks(bytes: &[u8]) -> Vec<(String, Zeroizing<Vec<u8>>, bool)> {
-    let text = String::from_utf8_lossy(bytes);
+///
+/// Every intermediate that may hold key material — the lossy text
+/// view of the file, the collected base64, the decoded DER — lives
+/// in a [`Zeroizing`] buffer. When `include_private_keys` is false,
+/// private-key blocks are skipped by label before any decoding, so
+/// their material is never copied at all.
+fn extract_pem_blocks(
+    bytes: &[u8],
+    include_private_keys: bool,
+) -> Vec<(String, Zeroizing<Vec<u8>>, bool)> {
+    // `from_utf8_lossy` may allocate an owned copy of the file
+    // content; keep that copy zeroized like every other buffer that
+    // may hold key material.
+    let text = Zeroizing::new(String::from_utf8_lossy(bytes).into_owned());
     let mut blocks = Vec::new();
-    let mut rest = text.as_ref();
+    let mut rest = text.as_str();
     while let Some(start) = rest.find("-----BEGIN ") {
         let after = &rest[start + "-----BEGIN ".len()..];
         let Some(label_end) = after.find("-----") else {
@@ -246,22 +271,27 @@ fn extract_pem_blocks(bytes: &[u8]) -> Vec<(String, Zeroizing<Vec<u8>>, bool)> {
             break;
         };
         let body = &after[body_start..body_start + end];
-        let encrypted_header = body.lines().any(|line| {
-            let line = line.trim();
-            line.starts_with("Proc-Type:") && line.contains("ENCRYPTED")
-        });
-        let b64: String = body
-            .lines()
-            .map(str::trim)
-            .filter(|line| {
-                !line.is_empty()
-                    && line
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
-            })
-            .collect();
-        if let Ok(der) = BASE64.decode(b64.as_bytes()) {
-            blocks.push((label, Zeroizing::new(der), encrypted_header));
+        if include_private_keys || !is_private_key_label(&label) {
+            let encrypted_header = body.lines().any(|line| {
+                let line = line.trim();
+                line.starts_with("Proc-Type:") && line.contains("ENCRYPTED")
+            });
+            // The collected base64 is encoded key material for
+            // private blocks; zeroize it on drop.
+            let b64: Zeroizing<String> = Zeroizing::new(
+                body.lines()
+                    .map(str::trim)
+                    .filter(|line| {
+                        !line.is_empty()
+                            && line
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+                    })
+                    .collect(),
+            );
+            if let Ok(der) = BASE64.decode(b64.as_bytes()) {
+                blocks.push((label, Zeroizing::new(der), encrypted_header));
+            }
         }
         rest = &after[body_start + end + end_marker.len()..];
     }
@@ -739,4 +769,39 @@ fn read_ssh_string<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
     let value = &rest[4..4 + len];
     *rest = &rest[4 + len..];
     Some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIXED_PEM: &[u8] = b"-----BEGIN CERTIFICATE-----\n\
+        MAEC\n\
+        -----END CERTIFICATE-----\n\
+        -----BEGIN PRIVATE KEY-----\n\
+        MAEC\n\
+        -----END PRIVATE KEY-----\n\
+        -----BEGIN OPENSSH PRIVATE KEY-----\n\
+        MAEC\n\
+        -----END OPENSSH PRIVATE KEY-----\n";
+
+    #[test]
+    fn extract_pem_blocks_includes_private_keys_when_asked() {
+        let blocks = extract_pem_blocks(MIXED_PEM, true);
+        let labels: Vec<&str> = blocks.iter().map(|(label, _, _)| label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["CERTIFICATE", "PRIVATE KEY", "OPENSSH PRIVATE KEY"]
+        );
+    }
+
+    #[test]
+    fn extract_pem_blocks_skips_private_keys_without_decoding() {
+        // With private keys excluded, private blocks are skipped by
+        // label before any base64 decoding: only the certificate
+        // block is extracted.
+        let blocks = extract_pem_blocks(MIXED_PEM, false);
+        let labels: Vec<&str> = blocks.iter().map(|(label, _, _)| label.as_str()).collect();
+        assert_eq!(labels, ["CERTIFICATE"]);
+    }
 }

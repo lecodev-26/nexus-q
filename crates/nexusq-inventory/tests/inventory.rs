@@ -420,3 +420,92 @@ fn tls_probe_unreachable_endpoint() {
     assert_eq!(finding.priority, Priority::Low);
     let _ = io::stdout();
 }
+
+/// A server that presents one certificate but signs the handshake
+/// with a different key: negotiation succeeds, proof of possession
+/// does not verify. The probe must record the observation without
+/// reporting any configuration as supported.
+#[test]
+fn tls_probe_invalid_handshake_signature() {
+    use rustls::crypto::aws_lc_rs::kx_group;
+
+    #[derive(Debug)]
+    struct MismatchedResolver(Arc<rustls::sign::CertifiedKey>);
+
+    impl rustls::server::ResolvesServerCert for MismatchedResolver {
+        fn resolve(
+            &self,
+            _client_hello: rustls::server::ClientHello<'_>,
+        ) -> Option<Arc<rustls::sign::CertifiedKey>> {
+            Some(self.0.clone())
+        }
+    }
+
+    let (cert, _key) = self_signed(&rcgen::PKCS_ECDSA_P256_SHA256, "localhost");
+    let (_other_cert, other_key) = self_signed(&rcgen::PKCS_ECDSA_P256_SHA256, "localhost");
+    let cert_der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
+    let signing_key = rustls::crypto::aws_lc_rs::sign::any_supported_type(
+        &rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
+            other_key.serialize_der(),
+        )),
+    )
+    .unwrap();
+    let certified = Arc::new(rustls::sign::CertifiedKey::new(vec![cert_der], signing_key));
+
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+        kx_group::SECP384R1,
+    ];
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(MismatchedResolver(certified)));
+    let config = Arc::new(config);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for _ in 0..3 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+            let Ok(mut conn) = rustls::ServerConnection::new(config.clone()) else {
+                continue;
+            };
+            while conn.is_handshaking() {
+                if conn.complete_io(&mut stream).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    let finding = probe(port);
+    let Detail::TlsEndpoint(info) = &finding.detail else {
+        panic!("expected TLS endpoint finding");
+    };
+    // The endpoint was reachable and presented a chain, but no
+    // handshake is valid, so nothing is reported as supported or
+    // negotiated.
+    assert!(info.reachable);
+    assert_eq!(info.hybrid_key_exchange_supported, Some(false));
+    assert_eq!(info.classical_tls13_supported, Some(false));
+    assert_eq!(info.tls12_supported, Some(false));
+    assert_eq!(info.negotiated_version, None);
+    assert_eq!(info.chain.len(), 1);
+    let trust = info.trust.as_ref().expect("trust facts");
+    assert_eq!(trust.handshake_signature_verified, Some(false));
+    assert_eq!(
+        info.error.as_deref(),
+        Some("handshake signature did not verify")
+    );
+    assert_eq!(finding.classification, Classification::Unknown);
+    assert_eq!(finding.priority, Priority::High);
+    assert!(finding.reason.contains("did not verify"));
+}
