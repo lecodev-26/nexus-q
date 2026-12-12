@@ -21,6 +21,7 @@ members = [
     "crates/nexusq-pki-cluster",
     "crates/nexusq-admin",
     "crates/nexusq-inventory",
+    "crates/nexusq-proxy",
     "crates/nexusq",
 ]
 
