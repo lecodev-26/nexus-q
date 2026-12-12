@@ -45,3 +45,27 @@ jobs:
         run: cargo clippy --workspace --exclude nexusq-py --all-targets --locked -- -D warnings
       - name: Test workspace
         run: cargo test --workspace --exclude nexusq-py --locked
+
+  # The release gate (v4-release.yml) runs clippy on @stable, whose
+  # newer lints are invisible to the pinned 1.88.0 job above. This
+  # blocking job runs the identical clippy command on @stable in
+  # regular CI so new lints surface on PRs, not at release time.
+  # The 1.88.0 job remains the MSRV guarantee; rust-version is
+  # unchanged.
+  clippy-stable:
+    name: Clippy workspace — stable toolchain (release-gate parity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy-stable
+      - name: Clippy workspace (stable)
+        run: cargo clippy --workspace --exclude nexusq-py --all-targets --locked -- -D warnings
