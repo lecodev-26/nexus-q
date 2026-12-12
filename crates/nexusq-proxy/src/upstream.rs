@@ -61,13 +61,13 @@ impl FromStr for Cidr {
         // length (e.g. ::ffff:127.0.0.0/120), which is ambiguous and
         // could overflow the IPv4 mask shift. Operators write the
         // plain IPv4 CIDR instead (127.0.0.0/24).
-        if let IpAddr::V6(v6) = network {
-            if v6.to_ipv4_mapped().is_some() {
-                return Err(format!(
-                    "invalid CIDR {s:?}: IPv4-mapped IPv6 networks are not \
-                     accepted; use the plain IPv4 CIDR"
-                ));
-            }
+        if let IpAddr::V6(v6) = network
+            && v6.to_ipv4_mapped().is_some()
+        {
+            return Err(format!(
+                "invalid CIDR {s:?}: IPv4-mapped IPv6 networks are not \
+                 accepted; use the plain IPv4 CIDR"
+            ));
         }
         let prefix: u8 = prefix
             .parse()
