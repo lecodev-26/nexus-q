@@ -217,10 +217,18 @@ server {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
     }
 }
 ```
+
+Preserve `X-Forwarded-Proto` from `nexusq-proxy` instead of using nginx's
+`$scheme`: the proxy has already discarded any client-supplied forwarding
+headers and rebuilt this header as `https`, while nginx receives plain HTTP
+from the proxy, so `$scheme` would overwrite it with `http`. Trust the
+incoming header only in this topology, where the private nginx upstream is
+intended to receive connections solely from the trusted `nexusq-proxy`; do not
+reuse this pattern on a listener that untrusted clients can reach directly.
 
 The upstream must never be publicly reachable. If clients can connect to it
 directly, they bypass TLS entirely. The proxy refuses public, link-local,

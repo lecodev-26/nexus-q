@@ -36,12 +36,20 @@ server {
         proxy_pass http://127.0.0.1:3000;   # your app, unchanged
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
     }
     # Optional: trust the proxy's X-Forwarded-* (it rebuilds them, see below)
     # set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;
 }
 ```
+
+Preserve `X-Forwarded-Proto` from `nexusq-proxy` instead of using nginx's
+`$scheme`: the proxy discards client-supplied forwarding headers and rebuilds
+this header as `https`, while nginx receives plain HTTP from the proxy, so
+`$scheme` would overwrite it with `http`. Trust the incoming header only
+because this private nginx upstream is intended to receive connections solely
+from the trusted `nexusq-proxy`; do not reuse this pattern on a listener that
+untrusted clients can reach directly.
 
 ## Configuration
 

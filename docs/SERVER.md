@@ -53,10 +53,10 @@ The server terminates hybrid TLS 1.3 natively when `NEXUSQ_TLS_CERT_FILE`
 and `NEXUSQ_TLS_KEY_FILE` are set (issue #236). The handshake offers
 `X25519MLKEM768` first, then `X25519`, `SECP256R1`, `SECP384R1`, so
 classical clients still connect. Only TLS 1.3 is accepted; TLS 1.2-only
-clients are refused when TLS is on. The certificate must use a classical
-signature algorithm (Ed25519, ECDSA P-256/P-384, or RSA-2048+); ML-DSA
-certificates are not accepted in v1, and ECDSA certificates on any other
-curve (P-521, secp256k1, ...) are rejected as well. The private key file
+clients are refused when TLS is on. The leaf certificate's public-key
+algorithm must be classical (Ed25519, EC P-256/P-384, or RSA-2048+); ML-DSA
+certificates are not accepted in v1, and EC certificates on any other curve
+(P-521, secp256k1, ...) are rejected as well. The private key file
 must be readable only by the server owner. On Unix the server checks the
 file mode (0600/0400) and refuses to start otherwise; on Windows the
 server cannot verify file ACLs, so the operator must restrict the key
