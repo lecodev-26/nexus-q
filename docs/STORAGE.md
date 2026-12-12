@@ -3,6 +3,12 @@
 > **Status:** Living reference document
 > **Audience:** Contributors, integrators, security reviewers
 > **Scope:** On-disk formats, atomicity, recovery, versioning and migration
+>
+> **Implementation boundary:** the versioning and migration procedures in this
+> document are design requirements for format evolution. They do not imply a
+> general automatic data re-encryption, rewrapping, or vault algorithm
+> migration tool in the current release. See the
+> [Migration Guide](user/MIGRATION.md) for what operators can do today.
 
 ---
 

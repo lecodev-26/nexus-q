@@ -3,6 +3,14 @@
 > **Status:** Living reference document
 > **Audience:** Contributors, security reviewers, integrators
 > **Scope:** Key types, lifecycle, metadata, rotation, revocation, destruction
+>
+> **Implementation boundary:** this is a living design/reference document. Not
+> every procedure described here is exposed by the current CLI, HTTP API, or
+> Rust public API. In particular, do not assume general legacy-key import,
+> wrapped private-key export, Shamir split, hardware-backed vault handles, or
+> automatic algorithm migration are available unless the relevant code and
+> user documentation say so. See the [Migration Guide](user/MIGRATION.md) for
+> the current capability matrix.
 
 ---
 
@@ -120,7 +128,7 @@ Every key has associated metadata. Metadata is stored in the vault, is
 | Field             | Type       | Description |
 |-------------------|------------|-------------|
 | `key_id`          | KeyId      | The key's identifier |
-| `algorithm`       | AlgId      | e.g., `ml-kem-768@v1` |
+| `algorithm`       | AlgId      | e.g., `mlkem768` |
 | `purpose`         | Purpose    | One of: SIGN, ENCRYPT, DECRYPT, KEY_AGREEMENT, WRAP |
 | `created_at`      | Timestamp  | UTC, when the key was created |
 | `created_by`      | String     | Identity or process that created it |

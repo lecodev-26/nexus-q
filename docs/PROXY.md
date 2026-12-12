@@ -3,7 +3,7 @@
 `nexusq-proxy` puts post-quantum hybrid TLS 1.3 in front of an existing
 HTTP service (typically nginx) without changing that service. It is the
 reverse-proxy route of issue #238; an OpenSSL 3 provider (C/FFI) is
-deferred.
+deferred. See the [Migration Guide](user/MIGRATION.md) for the staged operator route, verification, hybrid-only hardening, and rollback.
 
 ```
 client ──TLS 1.3 (X25519MLKEM768 preferred)──▶ nexusq-proxy ──HTTP/1.1 plain──▶ nginx/app

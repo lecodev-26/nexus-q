@@ -1,7 +1,7 @@
 # NEXUS-Q Server
 
 nexusq-server is the network service wrapper around nexusq-core. It does not
-implement cryptography itself.
+implement cryptography itself. See the [Migration Guide](user/MIGRATION.md) for the native-TLS migration route, its classical-certificate boundary, verification, and rollback.
 
 ## Current service boundary
 

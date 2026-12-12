@@ -60,6 +60,14 @@ The health, readiness, version, and metrics endpoints are intentionally public.
 
 ## Transport boundary
 
-The server itself does not terminate TLS. The safe default is loopback. For a remote deployment, place a trusted TLS/mTLS termination layer in front and set `NEXUSQ_TRUSTED_TLS_TERMINATION=1` only when that boundary is actually present.
+The safe default bind is loopback. The server can terminate hybrid TLS 1.3
+natively when `NEXUSQ_TLS_CERT_FILE` and `NEXUSQ_TLS_KEY_FILE` are set together:
+`X25519MLKEM768` is preferred, classical TLS 1.3 fallback remains available,
+and the leaf certificate is classical. There is no server hybrid-only mode.
 
-See [Server](../SERVER.md) and [Deployment](../DEPLOYMENT.md).
+Alternatively, place a trusted TLS termination layer in front and set
+`NEXUSQ_TRUSTED_TLS_TERMINATION=1` only when that boundary is actually present,
+together with the required trusted-proxy configuration for non-loopback binds.
+
+See [Server](../SERVER.md), [Deployment](DEPLOYMENT.md), and the
+[Migration Guide](MIGRATION.md).

@@ -443,13 +443,14 @@ The `nexusq` metacrate groups the published Rust library crates (`nexusq-core`, 
 
 ## Documentation
 
-User-facing documentation starts at [`docs/user/README.md`](docs/user/README.md), with a task-oriented [getting started guide](docs/user/GETTING_STARTED.md), [installation instructions](docs/user/INSTALLATION.md), [CLI guide](docs/user/CLI.md), [SDK guide](docs/user/SDK.md), and [troubleshooting guide](docs/user/TROUBLESHOOTING.md). Technical and reference documentation lives in `docs/`:
+User-facing documentation starts at [`docs/user/README.md`](docs/user/README.md), with a task-oriented [getting started guide](docs/user/GETTING_STARTED.md), [installation instructions](docs/user/INSTALLATION.md), [CLI guide](docs/user/CLI.md), [classical → hybrid → post-quantum migration guide](docs/user/MIGRATION.md), [SDK guide](docs/user/SDK.md), and [troubleshooting guide](docs/user/TROUBLESHOOTING.md). Technical and reference documentation lives in `docs/`:
 
 | Document | Covers |
 |---|---|
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | System design |
 | [THREAT_MODEL](docs/THREAT_MODEL.md) | What we protect against |
 | [CRYPTOGRAPHY](docs/CRYPTOGRAPHY.md) | Algorithms and rules |
+| [MIGRATION](docs/user/MIGRATION.md) | Classical → hybrid → post-quantum migration routes, capability matrix, verification and rollback |
 | [KEY_MANAGEMENT](docs/KEY_MANAGEMENT.md) | Key lifecycle |
 | [SECURITY_MODEL](docs/SECURITY_MODEL.md) | Security guarantees |
 | [STRIDE_THREAT_MODEL](docs/STRIDE_THREAT_MODEL.md) | STRIDE abuse cases, controls, evidence, and residual risks |

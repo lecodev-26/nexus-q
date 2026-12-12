@@ -30,7 +30,7 @@ Concretely, this means:
 3. NEXUS-Q contains a separate `nexusq-kernels` crate with project-written, experimental reference kernels, including Keccak-f[1600], SHAKE128/SHAKE256, and ML-KEM/ML-DSA NTT operations. These are correctness-oriented experimental implementations, not constant-time production cryptography.
 4. The `nexusq-kernels` feature only enables the kernel dependency. Kernel call sites are enabled separately through `experimental-kernels`. The default build does not select these experimental kernels for cryptographic operations.
 5. We do not silently modify cryptographic algorithm semantics, key schedules, or padding schemes. Local changes to upstream cryptographic crates must be documented, reviewed, and tested.
-6. We do not compose primitives ad hoc when a standard composition exists (e.g., we use HPKE instead of rolling our own KEM+AEAD+HKDF pipeline unless there is a documented reason).
+6. We do not compose primitives ad hoc when a standard composition exists. Where a project-specific envelope construction is used, it is documented as such; the current envelope is HPKE-like and is not claimed to be HPKE (RFC 9180).
 7. If we need a primitive that has no acceptable maintained implementation, we do not silently replace it with a custom construction.
 
 Any deviation from this rule requires an ADR (Architecture Decision Record) in the repository and explicit approval in review. The experimental kernels are documented in ADR 0006.
@@ -415,12 +415,14 @@ Examples:
 
 ## 7. Algorithm versioning
 
-Every algorithm identifier in NEXUS-Q is:
+Current vault algorithm identifiers are explicit strings such as `mlkem768`,
+`mlkem1024`, `ed25519`, `mldsa65`, `slhdsa-shake128f`, `aes256gcm`, and
+`chacha20poly1305`. They are stored in key metadata and validated fail-closed.
+Envelope and credential formats carry their own version and algorithm fields.
+Do not invent `@v1`-style identifiers for the current vault format.
 
-- **Versioned:** `ml-kem-768@v1`, `aes-256-gcm@v1`
-- **Explicit:** never inferred from context
-- **Stored:** in the envelope header or key metadata
-- **Validated:** unknown IDs are rejected (fail-closed)
+Vault `mlkem768` and `mlkem1024` denote hybrid ML-KEM + X25519 keys, not plain
+ML-KEM keys.
 
 When a new version of an algorithm is standardized (e.g., ML-KEM-1024
 becomes the default), we add a **new identifier**; we never change the
@@ -446,7 +448,11 @@ NEXUS-Q is designed so that algorithms can be replaced without breaking
 existing data:
 
 - Algorithm IDs are stored with the data, not compiled in.
-- Migration tools re-encrypt data under new algorithms when a user opts in.
+- Key lifecycle states allow old keys to remain available for historical
+  decrypt/verify while new keys are introduced.
+- There is currently **no general automatic data re-encryption or rewrapping
+  tool**. Applications must implement, verify, and audit any stored-data
+  migration procedure themselves; see the [Migration Guide](user/MIGRATION.md).
 - No algorithm is assumed to be permanent; even SHA-256 and AES-256 will
   eventually be replaced.
 
@@ -471,9 +477,16 @@ algorithm we do not trust, we refuse the operation; we do not fall back.
 - RFC 5869 — HKDF
 - RFC 8439 — ChaCha20-Poly1305
 - RFC 8032 — Ed25519
-- RFC 9180 — HPKE
+- RFC 9180 — HPKE (Informational; reference composition, not a claim that the current envelope is HPKE)
 - RFC 7693 — BLAKE2
-- draft-irtf-cfrg-hybrid-kems — Hybrid KEMs (in progress)
+- NIST IR 8547 — Transition to Post-Quantum Cryptography Standards (Final, 2026-10-27)
+- RFC 9846 — TLS 1.3 (Proposed Standard; obsoletes RFC 8446)
+- RFC 9954 — Hybrid Key Exchange in TLS 1.3 (Informational)
+- RFC 10024 — PQ/T Hybrid Key Agreement Mechanisms for TLS 1.3 (Proposed Standard)
+- RFC 9881 — ML-DSA in X.509 (Proposed Standard)
+- RFC 9909 — SLH-DSA in X.509 (Proposed Standard)
+- RFC 9935 — ML-KEM Algorithm Identifiers for X.509 (Proposed Standard)
+- RFC 10073 — Composite ML-DSA for Use in X.509 PKI (Proposed Standard)
 
 ### Recommended reading
 
