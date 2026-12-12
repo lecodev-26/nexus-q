@@ -4,7 +4,7 @@ Step 1 of every post-quantum migration plan (NSA/CISA guidance) is an
 inventory of the classical cryptography in use: what exists, where it
 lives, and what needs migrating first. `nexusq inventory` produces
 that inventory in one command, as a human report or as versioned JSON
-for migration-plan tooling.
+for migration-plan tooling. See the [Migration Guide](user/MIGRATION.md) for how inventory fits into cutover, verification, hardening, and rollback.
 
 ```
 nexusq inventory [path...] [--tls <host[:port]>]... [--timeout-secs <n>] [--no-keys] [--redact]

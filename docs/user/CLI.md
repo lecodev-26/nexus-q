@@ -23,6 +23,18 @@ nexusq --version
 
 Health and diagnostics do not unlock a vault.
 
+## Classical-cryptography inventory
+
+```text
+nexusq inventory [path...] [--tls <host[:port]>]... [--timeout-secs <1..=120>] [--no-keys] [--redact]
+nexusq --output json inventory /etc/ssl --tls example.com
+```
+
+Paths and TLS endpoints are explicit; there is no default scan root or network
+discovery. Exit code `0` means the inventory completed, not that no classical
+cryptography was found. See [Inventory](../INVENTORY.md) and the
+[Migration Guide](MIGRATION.md).
+
 ## Vault
 
 ```text
@@ -34,14 +46,19 @@ nexusq vault attach-audit <vault> <audit-dir> [--password-file <path>]
 ## Keys
 
 ```text
-nexusq key generate <vault> --algorithm <algorithm> --purpose <purpose>
+nexusq key generate <vault> --algorithm <algorithm> --purpose <purpose> [--activate] [--password-file <path>]
 nexusq key list <vault> [--password-file <path>]
 nexusq key info <vault> <key-id> [--password-file <path>]
 ```
 
 Current CLI algorithms are `ed25519`, `mlkem768`, `aes256gcm`, and `chacha20poly1305`.
+Vault `mlkem768` is ML-KEM-768 + X25519 hybrid key material, not plain
+ML-KEM-768. The CLI does not currently expose `mlkem1024`, `mldsa65`, or
+`slhdsa-shake128f` key generation, key rotation/revocation/destruction, or
+automatic data re-encryption.
 
 Current purposes are `sign`, `encrypt`, `decrypt`, `key_agreement`, and `wrap`.
+Not every algorithm/purpose pair is valid.
 
 ## Data
 
@@ -52,7 +69,8 @@ nexusq data decrypt <vault> <input.nqx> <output>
 
 ## Signatures
 
-The CLI uses identities for signing:
+The CLI uses identities for signing. Identity signing is currently Ed25519;
+new credentials use ML-DSA-65. See the [Migration Guide](MIGRATION.md).
 
 ```text
 nexusq sign sign <vault> --identity <identity-id> <input>

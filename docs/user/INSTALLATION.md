@@ -1,6 +1,6 @@
 # Installation
 
-NEXUS-Q v4.2.0 is the current published release. This matrix was checked on 2026-12-11. crates.io publication of the 4.2.0 crates is a separate subsequent step; until it completes, Cargo commands below resolve to previously published versions. Registry availability is not proof that every package was built from the same Git commit; release provenance and artifact hashes are documented in `docs/V4_RELEASE.md`. The v4.1.1 tag/provenance caveat is historical.
+NEXUS-Q v4.2.0 is the current published release. This matrix was checked on 2026-12-12. The routine Rust crates listed below were published to crates.io at 4.2.0 on 2026-12-11. Registry availability is not proof that every package was built from the same Git commit; release provenance and artifact hashes are documented in `docs/V4_RELEASE.md`. The v4.1.1 tag/provenance caveat is historical. `nexusq-proxy` is not published to crates.io in v1 and is built from source; see the [Migration Guide](MIGRATION.md).
 
 ## Supported installation paths
 
@@ -65,7 +65,7 @@ Before starting the server:
 2. Create a production bearer token with at least 32 bytes of entropy.
 3. Store the token outside source control.
 4. Set restrictive permissions on the configuration and vault.
-5. Keep the server bound to loopback unless a trusted TLS termination layer is present.
+5. Keep the server bound to loopback unless native TLS is configured or a trusted TLS termination layer is present.
 6. Configure a supervisor to allow graceful SIGTERM/SIGINT shutdown.
 
 Docker, systemd, .deb and .rpm packaging are not required by the current deployment boundary. Historical language-binding packages are not part of routine releases.

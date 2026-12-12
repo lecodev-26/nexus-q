@@ -12,7 +12,7 @@ Python (`crates/nexusq-py`) and the bindings under `bindings/` (Go, PHP, Ruby, T
 
 No routine feature development, compatibility guarantee, security-fix cadence or registry publication is planned for these bindings. Existing published packages remain available; this project is not removing or unpublishing them. Any future reactivation should begin with a fresh design, security review, supported API contract and dedicated CI/release plan.
 
-See [Legacy bindings](../legacy-bindings/README.md) for the inventory and maintenance policy.
+See [Legacy bindings](../legacy-bindings/README.md) for the inventory and maintenance policy. For migration planning, do not assume SDK parity with Rust; see the [Migration Guide](MIGRATION.md).
 
 ## Native build
 

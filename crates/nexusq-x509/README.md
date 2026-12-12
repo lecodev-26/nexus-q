@@ -9,7 +9,7 @@ RFC 5280 X.509 certificate issuance using NexusQ's post-quantum signature implem
 - ML-DSA-65 subordinate CA certificates signed by a separate ML-DSA-65 issuer key.
 - A generic `issue_certificate` entry point for custom RFC 5280 profiles and signers that implement the compatible `signature` / SPKI traits.
 - `RevocationUrls` and `issue_ml_dsa_subordinate_ca_with_revocation_urls` to advertise HTTPS OCSP and CRL locations in Authority Information Access and CRL Distribution Points extensions.
-- An opt-in `experimental-composite` feature for the draft ML-DSA-65 + Ed25519 profile (OID `1.3.6.1.5.5.7.6.48`), explicitly marked experimental because the LAMPS specification is not a final RFC.
+- An opt-in `experimental-composite` feature for the ML-DSA-65 + Ed25519 profile (OID `1.3.6.1.5.5.7.6.48`). The profile originated in LAMPS draft-19 and is now covered by RFC 10073, a Proposed Standard; the NEXUS-Q implementation remains experimental and RFC 10073 conformance/interoperability must be verified for each verifier.
 - Tests for DER and PEM round trips, valid signatures, malformed input, and modified signatures.
 
 The `x509-cert` builder supplies the certificate structure, CA extensions, and ASN.1 encoding. ML-DSA algorithm identifiers follow [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html); SLH-DSA identifiers follow [RFC 9909](https://www.rfc-editor.org/rfc/rfc9909.html).
@@ -43,9 +43,9 @@ Local tests cover DER/PEM parsing, signature verification, malformed inputs, and
 - OpenSSL 3.5.9 verifies the self-signed ML-DSA-65 and SLH-DSA roots.
 - Bouncy Castle 1.86 verifies the self-signed ML-DSA-65 and SLH-DSA roots.
 - Bouncy Castle 1.86 verifies the experimental composite ML-DSA-65 + Ed25519 root.
-- OpenSSL 3.5.9 does not recognize the draft composite public-key algorithm; that profile remains feature-gated and is not broadly interoperable.
+- OpenSSL 3.5.9 does not recognize the composite public-key algorithm; that profile remains feature-gated and is not broadly interoperable.
 
-ML-DSA algorithm identifiers follow [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html); SLH-DSA identifiers follow [RFC 9909](https://www.rfc-editor.org/rfc/rfc9909.html). The experimental composite profile follows [LAMPS draft-19](https://www.ietf.org/archive/id/draft-ietf-lamps-pq-composite-sigs-19.html), which is an Internet-Draft and must not be treated as a finalized standard. Its feature is disabled by default.
+ML-DSA algorithm identifiers follow [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html); SLH-DSA identifiers follow [RFC 9909](https://www.rfc-editor.org/rfc/rfc9909.html). Composite ML-DSA for X.509 is specified by [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073.html), a Proposed Standard. The experimental NEXUS-Q profile was implemented from LAMPS draft-19; publication of RFC 10073 does not by itself establish implementation conformance. Its feature is disabled by default.
 
 ## Security notes
 
