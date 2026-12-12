@@ -322,6 +322,16 @@ As of Phase 13, the code actually exposes:
 This matrix prevents the design specification from being mistaken for a
 claim that every future algorithm is already shipped.
 
+### 4.9 Known-answer test evidence
+
+The in-tree ML-KEM and ML-DSA forks are checked against NIST ACVP
+known-answer tests: a representative subset runs on every PR, and the
+complete suite pinned to ACVP-Server `v1.1.0.44` runs weekly (see
+`crates/nexusq-ml-kem/tests/acvp/` and `crates/nexusq-ml-dsa/tests/acvp/`).
+These KATs verify known-answer correctness for the tested parameter sets
+only (ML-KEM-768/1024 and ML-DSA-65); they are **not** FIPS validation or
+certification, and no such claim is made or implied.
+
 ## 5. Composition rules
 
 When combining primitives, we follow **published standards** or
