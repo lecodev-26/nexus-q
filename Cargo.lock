@@ -1955,6 +1955,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexusq-proxy"
+version = "4.2.0"
+dependencies = [
+ "clap",
+ "rcgen",
+ "rustls",
+ "rustls-pki-types",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "x509-cert",
+]
+
+[[package]]
 name = "nexusq-py"
 version = "4.2.0"
 dependencies = [
