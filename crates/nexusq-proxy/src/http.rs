@@ -554,10 +554,10 @@ pub async fn read_request<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     }
     // An invalid Host is rejected (400, connection closed by the
     // caller), never replaced with a default.
-    if let Some(host) = hosts.first() {
-        if !valid_host(host) {
-            return Err(HttpError::Malformed("invalid host"));
-        }
+    if let Some(host) = hosts.first()
+        && !valid_host(host)
+    {
+        return Err(HttpError::Malformed("invalid host"));
     }
     let expect_continue = check_expect(&headers)?;
     // Decide framing before answering 100-continue, so a request we
@@ -567,11 +567,9 @@ pub async fn read_request<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     // full before forwarding, so waiting for the upstream would
     // deadlock clients that withhold the body. The header is stripped
     // before forwarding (see proxy::render_request).
-    if expect_continue {
-        if let Some(writer) = writer {
-            writer.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
-            writer.flush().await?;
-        }
+    if expect_continue && let Some(writer) = writer {
+        writer.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+        writer.flush().await?;
     }
     let body = match framing {
         Framing::Empty => Vec::new(),
