@@ -6,7 +6,7 @@
 # only through .github/workflows/publish-image.yml, from a future
 # annotated release tag, after environment approval.
 
-FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS builder
+FROM rust:1.100-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 WORKDIR /build
 
 # aws-lc-sys (via rustls/aws-lc-rs) needs a C toolchain and CMake.
