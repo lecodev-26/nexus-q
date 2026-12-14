@@ -359,7 +359,7 @@ jobs:
         run: python3 scripts/release-evidence.py
 
       - name: Attest validated release artifacts
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             release/*
