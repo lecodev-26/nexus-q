@@ -70,7 +70,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Save V3 runner source
         run: cp arena/runners/nexusq/src/main.rs "${{ runner.temp }}/nexusq-arena-runner-main.rs"
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@1.120.0
       - name: Capture benchmark environment
         id: env
         run: |
@@ -795,7 +795,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@1.120.0
       - name: Capture profile diagnostic environment
         run: |
           mkdir -p arena/results/ci

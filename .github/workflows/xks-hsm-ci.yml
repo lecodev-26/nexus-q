@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes softhsm2 jq uuid-runtime xxd curl
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
       - name: Run HSM and AWS XKS conformance tests
         run: ./scripts/test-softhsm.sh
