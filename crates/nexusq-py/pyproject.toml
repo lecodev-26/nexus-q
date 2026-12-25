@@ -4,22 +4,42 @@ build-backend = "maturin"
 
 [project]
 name = "nexusq"
-version = "4.1.2"
+dynamic = ["version"]
 description = "Python bindings for NEXUS-Q, a post-quantum cryptographic security engine"
 readme = "README.md"
-requires-python = ">=3.14"
-license = { text = "MIT OR Apache-2.0" }
+requires-python = ">=3.11"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "lecodev-26" }]
+keywords = ["post-quantum", "cryptography", "pqc", "ml-kem", "ml-dsa", "vault", "rust"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
     "Programming Language :: Rust",
-    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "License :: OSI Approved :: MIT License",
-    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Security :: Cryptography",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
+    "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://nexus-q.link"
+Repository = "https://github.com/lecodev-26/nexus-q"
+Documentation = "https://nexus-q.link"
+
+# Version source: Cargo is the single source of truth in this phase
+# (dynamic version above, read by maturin from the crate). Future
+# independent Python patches (4.2.1, 4.2.2, ...) will need their own
+# version source and an explicit change to the packaging gate; that
+# separation is deliberately not implemented yet.
+
 [tool.maturin]
-module-name = "nexusq"
+module-name = "nexusq._native"
+python-source = "python"

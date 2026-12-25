@@ -98,14 +98,28 @@ fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Returns build-time cryptographic provider metadata.
+/// Returns build-time cryptographic backend metadata.
+///
+/// Contract (Phase 2.1): `backend` is the provider actually
+/// compiled in, `build_variant` distinguishes the official wheel
+/// configuration (`official`, RustCrypto) from an explicit native
+/// opt-in source build (`native-opt-in`), and `backend_version`
+/// is `None`: neither backend exposes an independent verifiable
+/// component version distinct from the NEXUS-Q release version, so
+/// none is invented or borrowed from `CARGO_PKG_VERSION`. No
+/// paths, environment, flags or machine detail are exposed.
 #[pyfunction]
 fn backend_info(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let info = nexusq_core::backend_info();
+    let build_variant = if info.native_available {
+        "native-opt-in"
+    } else {
+        "official"
+    };
     let result = pyo3::types::PyDict::new(py);
-    result.set_item("name", info.name)?;
-    result.set_item("experimental", info.experimental)?;
-    result.set_item("native_available", info.native_available)?;
+    result.set_item("backend", info.name)?;
+    result.set_item("backend_version", py.None())?;
+    result.set_item("build_variant", build_variant)?;
     Ok(result.into_any().unbind())
 }
 
@@ -187,7 +201,7 @@ impl Vault {
 
 /// Python module definition.
 #[pymodule]
-fn nexusq(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(backend_info, m)?)?;

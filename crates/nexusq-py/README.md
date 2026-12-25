@@ -8,7 +8,7 @@ over `nexusq-core`; it does not reimplement cryptography or business logic.
 
 ## Requirements
 
-- Python 3.14 or newer for the current `abi3-py314` build target.
+- Python 3.11 or newer (`abi3-py311` wheel).
 - Rust 1.85 or newer.
 - `maturin` for building/installing the extension.
 
@@ -21,7 +21,8 @@ cd crates/nexusq-py
 maturin develop
 ```
 
-The resulting module is imported as `nexusq`.
+The resulting package is imported as `nexusq`; the native
+boundary is the private `nexusq._native` module.
 
 ## Current API
 
@@ -38,11 +39,16 @@ print(vault.format_version)
 
 The current binding exposes:
 
-- `nexusq.__version__`
+- `nexusq.__version__` (from Cargo, the single version source)
 - `nexusq.version()`
+- `nexusq.backend_info()`
 - `nexusq.Vault.create(path, password, label=None)`
 - `Vault.path`
 - `Vault.format_version`
+- Typed exceptions: `NexusQError`, `InvalidArgumentError`
+  (`code="invalid_argument"`), `VaultError`
+  (`code="vault_error"`), `InternalError`
+  (`code="internal_error"`), with sanitized messages
 
 ## Architecture
 
@@ -54,10 +60,17 @@ More operations will be exposed as the public Rust API grows.
 
 ## Backend capability reporting
 
-`nexusq.backend_info()` returns the provider compiled into the extension:
-`name`, `experimental`, and `native_available`. The default wheel reports
-`rustcrypto`. Experimental builds must be built explicitly with
-`--features native-backend`; this is a build-time choice, not runtime dispatch.
+`nexusq.backend_info()` returns a small stable contract:
+`backend` (the provider actually compiled in: `rustcrypto` for
+official wheels, `native` for native opt-in source builds),
+`backend_version`, and `build_variant` (`official` or
+`native-opt-in`). `backend_version` is currently `None`: neither
+backend exposes an independent verifiable component version
+distinct from the NEXUS-Q release version, so none is invented or
+borrowed from it. Native builds must be requested explicitly with
+`--features native-backend`; this is a build-time choice, not
+runtime dispatch, and CI builds that variant to verify its
+identification.
 
 ## Sensitive data handling and zeroization
 
