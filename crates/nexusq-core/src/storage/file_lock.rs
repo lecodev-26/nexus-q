@@ -132,6 +132,67 @@ fn windows_identity_matches(
     }
 }
 
+/// Volume serial number and file index of an open Windows handle,
+/// via `GetFileInformationByHandle`. The `MetadataExt` accessors for
+/// these values are still unstable (`windows_by_handle`), so the
+/// stable route is the Win32 call the standard library wraps.
+/// Returns `(None, None)` if the call fails, which
+/// [`windows_identity_matches`] treats as unproven identity and
+/// rejects: fail-closed, never a match.
+// SAFETY: This is a narrowly scoped Windows FFI exception to the
+// core crate's deny-by-default unsafe policy, like MoveFileExW in
+// atomic.rs. Pointer and ABI invariants are documented below.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_file_identity(file: &fs::File) -> (Option<u32>, Option<u64>) {
+    use std::os::windows::io::AsRawHandle;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct FileTime {
+        low_date_time: u32,
+        high_date_time: u32,
+    }
+
+    // Mirrors BY_HANDLE_FILE_INFORMATION (fileapi.h).
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: FileTime,
+        last_access_time: FileTime,
+        last_write_time: FileTime,
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+
+    #[link(name = "Kernel32")]
+    // SAFETY: The declaration mirrors the Kernel32 ABI; the caller
+    // passes a live handle and a writable, correctly laid out
+    // BY_HANDLE_FILE_INFORMATION buffer.
+    unsafe extern "system" {
+        fn GetFileInformationByHandle(
+            file: *mut std::ffi::c_void,
+            file_information: *mut ByHandleFileInformation,
+        ) -> i32;
+    }
+
+    let mut info = ByHandleFileInformation::default();
+    // SAFETY: `file` is open for the duration of the call, so its raw
+    // handle is valid, and `info` is a live, writable buffer of the
+    // exact type the ABI expects.
+    let result = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    if result == 0 {
+        return (None, None);
+    }
+    let index = (u64::from(info.file_index_high) << 32) | u64::from(info.file_index_low);
+    (Some(info.volume_serial_number), Some(index))
+}
+
 fn invalid_sidecar() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
@@ -209,15 +270,25 @@ fn open_sidecar(path: &Path) -> io::Result<fs::File> {
         }
         #[cfg(windows)]
         {
-            use std::os::windows::fs::MetadataExt;
-            if path_meta.file_attributes() & 0x0000_0400 != 0
-                || !windows_identity_matches(
-                    meta.volume_serial_number(),
-                    path_meta.volume_serial_number(),
-                    meta.file_index(),
-                    path_meta.file_index(),
-                )
-            {
+            use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+            if path_meta.file_attributes() & 0x0000_0400 != 0 {
+                return Err(invalid_sidecar());
+            }
+            // Identity of the file the path currently names, from a
+            // second handle opened without following a reparse point
+            // substituted after the first open.
+            let path_file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(0x0020_0000)
+                .open(path)?;
+            let (descriptor_volume, descriptor_index) = windows_file_identity(&file);
+            let (path_volume, path_index) = windows_file_identity(&path_file);
+            if !windows_identity_matches(
+                descriptor_volume,
+                path_volume,
+                descriptor_index,
+                path_index,
+            ) {
                 return Err(invalid_sidecar());
             }
         }
