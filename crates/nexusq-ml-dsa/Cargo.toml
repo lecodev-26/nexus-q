@@ -47,7 +47,7 @@ hybrid-array = { version = "0.4", features = ["extra-sizes"] }
 module-lattice = { version = "0.2.3", features = ["ctutils"] }
 shake = { version = "0.1", default-features = false }
 signature = { version = "3", default-features = false, features = ["digest"] }
-nexusq-kernels = { version = "4.2.0", optional = true }
+nexusq-kernels = { path = "../nexusq-kernels", version = "4.2.0", optional = true }
 # Mandatory (not feature-gated) so `Seed` is always `ZeroizeOnDrop`,
 # including `--no-default-features` builds (issue #83, finding M4).
 zeroize = { version = "1.8.1", default-features = false }
