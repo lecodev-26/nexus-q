@@ -271,7 +271,7 @@ jobs:
       - name: Build distributable Python wheel
         run: |
           python -m venv .venv-build
-          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
+          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
           .venv-build/bin/maturin build --manifest-path crates/nexusq-py/Cargo.toml \
             --interpreter .venv-build/bin/python --release --out dist
           ls dist
@@ -281,21 +281,22 @@ jobs:
         run: |
           python -m venv .venv-clean
           .venv-clean/bin/python -m pip install --no-deps dist/*.whl
+          # CI-only test dependency for PEP 440 comparison; never an
+          # SDK runtime dependency.
+          .venv-clean/bin/python -m pip install packaging
           .venv-clean/bin/python - <<'PY'
           import importlib.metadata, pathlib, re
+          from packaging.version import Version
           import nexusq
-
-          def pep440(v):
-              return re.sub(r"[-_.]+", ".", v).lower()
 
           metadata_version = importlib.metadata.version("nexusq")
           workspace = pathlib.Path("Cargo.toml").read_text()
           workspace_version = re.search(
               r'\[workspace\.package\][^\[]*?version = "([^"]+)"', workspace, re.S
           ).group(1)
-          assert pep440(metadata_version) == pep440(nexusq.__version__), (
+          assert Version(metadata_version) == Version(nexusq.__version__), (
               metadata_version, nexusq.__version__)
-          assert pep440(metadata_version) == pep440(workspace_version), (
+          assert Version(metadata_version) == Version(workspace_version), (
               metadata_version, workspace_version)
           assert nexusq.version() == nexusq.__version__
 
@@ -435,7 +436,7 @@ jobs:
       - name: Build sdist
         run: |
           python -m venv .venv-build
-          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
+          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
           .venv-build/bin/maturin sdist --manifest-path crates/nexusq-py/Cargo.toml --out dist
           ls dist
       - name: Install sdist in clean venv (builds wheel from sdist)
@@ -443,14 +444,26 @@ jobs:
           python -m venv .venv-sdist
           .venv-sdist/bin/python -m pip install --upgrade pip
           .venv-sdist/bin/python -m pip install --no-deps dist/*.tar.gz
+          # CI-only test dependency for PEP 440 comparison; never an
+          # SDK runtime dependency.
+          .venv-sdist/bin/python -m pip install packaging
           .venv-sdist/bin/python - <<'PY'
           import importlib.metadata, pathlib, re
+          from packaging.version import Version
           import nexusq
-          def pep440(v):
-              return re.sub(r"[-_.]+", ".", v).lower()
-          assert pep440(importlib.metadata.version("nexusq")) == pep440(nexusq.__version__)
+          metadata_version = importlib.metadata.version("nexusq")
+          workspace = pathlib.Path("Cargo.toml").read_text()
+          workspace_version = re.search(
+              r'\[workspace\.package\][^\[]*?version = "([^"]+)"', workspace, re.S
+          ).group(1)
+          assert Version(metadata_version) == Version(nexusq.__version__), (
+              metadata_version, nexusq.__version__)
+          assert Version(metadata_version) == Version(workspace_version), (
+              metadata_version, workspace_version)
+          assert nexusq.version() == nexusq.__version__
           pkg = pathlib.Path(nexusq.__file__).parent
-          assert (pkg / "py.typed").is_file()
+          for name in ["py.typed", "__init__.pyi", "exceptions.pyi"]:
+              assert (pkg / name).is_file(), f"missing {name} in installed package"
           assert nexusq.backend_info()["build_variant"] == "official"
           print("sdist gate ok", nexusq.__version__)
           PY
@@ -467,7 +480,7 @@ jobs:
       - name: Build native opt-in wheel
         run: |
           python -m venv .venv-build
-          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
+          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
           .venv-build/bin/maturin build --manifest-path crates/nexusq-py/Cargo.toml \
             --interpreter .venv-build/bin/python --release --out dist \
             --features native-backend
