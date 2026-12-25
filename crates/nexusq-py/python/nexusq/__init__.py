@@ -18,17 +18,39 @@ from .exceptions import (
 # truth in this phase); there is no second manual version here.
 __version__ = _native.__version__
 
-# Sanitized messages raised by the native boundary for known
-# argument errors. Anything else from the core is reported as a
-# generic VaultError so internal detail never crosses.
-_KNOWN_ARGUMENT_MESSAGES = {
-    "password must be str, bytes or bytearray",
-    "password str must be encodable as UTF-8",
-    "path must be str",
-    "path must be encodable as UTF-8",
-    "label must be str or None",
-    "label must be encodable as UTF-8",
+# Explicit internal error categories raised by the native
+# boundary as the first exception argument. Classification depends
+# only on the category, never on the message text: rewording a
+# native message cannot change the public exception type or code.
+# Public messages are fixed here so nothing unsanitized crosses.
+_ARGUMENT_ERROR_MESSAGES = {
+    "invalid_password_type": "password must be str, bytes or bytearray",
+    "invalid_password_encoding": "password str must be encodable as UTF-8",
+    "invalid_path_type": "path must be str",
+    "invalid_path_encoding": "path must be encodable as UTF-8",
+    "invalid_label_type": "label must be str or None",
+    "invalid_label_encoding": "label must be encodable as UTF-8",
 }
+_VAULT_ERROR_CATEGORY = "vault_error"
+
+
+def _translate_native_error(exc):
+    """Map a native boundary error to a public typed exception.
+
+    Known errors are classified by their explicit internal
+    category (first exception argument), not by message text.
+    Anything unrecognized is an unexpected internal failure and
+    is reported generically.
+    """
+    if isinstance(exc, (TypeError, ValueError)) and len(exc.args) == 2:
+        category = exc.args[0]
+        if isinstance(category, str):
+            message = _ARGUMENT_ERROR_MESSAGES.get(category)
+            if message is not None:
+                return InvalidArgumentError(message)
+            if category == _VAULT_ERROR_CATEGORY:
+                return VaultError("vault operation failed")
+    return InternalError("internal error")
 
 
 def version():
@@ -78,15 +100,8 @@ class Vault:
         """
         try:
             inner = _native.Vault.create(path, password, label)
-        except (TypeError, ValueError) as exc:
-            message = str(exc)
-            if message in _KNOWN_ARGUMENT_MESSAGES:
-                raise InvalidArgumentError(message) from None
-            if isinstance(exc, ValueError):
-                raise VaultError("vault operation failed") from None
-            raise InternalError("internal error") from None
-        except Exception:
-            raise InternalError("internal error") from None
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
         return cls(inner)
 
     @property

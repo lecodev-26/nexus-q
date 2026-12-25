@@ -26,6 +26,21 @@ const INVALID_PASSWORD_TYPE: &str = "password must be str, bytes or bytearray";
 /// (lone surrogates). Never embeds the supplied value.
 const INVALID_PASSWORD_ENCODING: &str = "password str must be encodable as UTF-8";
 
+/// Explicit internal error categories for the public Python layer.
+///
+/// The category is the first exception argument and the sanitized
+/// message is the second. The public package classifies errors by
+/// category only, never by message text, so rewording a message
+/// cannot change the public exception type or code. Categories
+/// and messages never embed supplied values or core detail.
+fn argument_error(category: &'static str, message: &'static str) -> PyErr {
+    PyTypeError::new_err((category, message))
+}
+
+fn vault_error() -> PyErr {
+    PyValueError::new_err(("vault_error", "vault operation failed"))
+}
+
 /// Password bytes borrowed from the caller, before extraction.
 ///
 /// The mutable variant is the caller's `bytearray` buffer: it is
@@ -70,7 +85,7 @@ fn extract_password(password: &Bound<'_, PyAny>) -> PyResult<Zeroizing<Vec<u8>>>
     if let Ok(text) = password.cast::<PyString>() {
         let encoded = text
             .to_str()
-            .map_err(|_| PyValueError::new_err(INVALID_PASSWORD_ENCODING))?;
+            .map_err(|_| argument_error("invalid_password_encoding", INVALID_PASSWORD_ENCODING))?;
         return Ok(extract_password_bytes(PasswordInput::Immutable(
             encoded.as_bytes(),
         )));
@@ -89,7 +104,10 @@ fn extract_password(password: &Bound<'_, PyAny>) -> PyResult<Zeroizing<Vec<u8>>>
         let buffer = unsafe { bytearray.as_bytes_mut() };
         return Ok(extract_password_bytes(PasswordInput::Mutable(buffer)));
     }
-    Err(PyTypeError::new_err(INVALID_PASSWORD_TYPE))
+    Err(argument_error(
+        "invalid_password_type",
+        INVALID_PASSWORD_TYPE,
+    ))
 }
 
 /// Returns the library version.
@@ -156,23 +174,27 @@ impl Vault {
         let password = extract_password(password)?;
         let path = path
             .cast::<PyString>()
-            .map_err(|_| PyTypeError::new_err("path must be str"))?
+            .map_err(|_| argument_error("invalid_path_type", "path must be str"))?
             .to_str()
-            .map_err(|_| PyValueError::new_err("path must be encodable as UTF-8"))?;
+            .map_err(|_| {
+                argument_error("invalid_path_encoding", "path must be encodable as UTF-8")
+            })?;
         let label = match label {
             None => None,
             Some(label) if label.is_none() => None,
             Some(label) => Some(
                 label
                     .cast::<PyString>()
-                    .map_err(|_| PyTypeError::new_err("label must be str or None"))?
+                    .map_err(|_| argument_error("invalid_label_type", "label must be str or None"))?
                     .to_str()
-                    .map_err(|_| PyValueError::new_err("label must be encodable as UTF-8"))?
+                    .map_err(|_| {
+                        argument_error("invalid_label_encoding", "label must be encodable as UTF-8")
+                    })?
                     .to_owned(),
             ),
         };
         let vault = nexusq_core::vault::Vault::create(path, password.as_slice(), label)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(|_| vault_error())?;
         Ok(Self {
             path: vault.path().display().to_string(),
             format_version: vault.header().version,

@@ -2,7 +2,9 @@
 
 Only the exceptions needed by the current public surface exist.
 Every error carries a stable machine-readable ``code`` that is
-independent of the human-readable message. Messages are sanitized:
+independent of the human-readable message. The code is defined by
+the exception class and exposed read-only; it cannot be supplied
+or overwritten through the constructor. Messages are sanitized:
 they never embed passwords, buffers, internal paths or Rust
 internals.
 """
@@ -11,24 +13,27 @@ internals.
 class NexusQError(Exception):
     """Base class for all NEXUS-Q Python errors."""
 
-    code = "nexusq_error"
+    _code = "nexusq_error"
 
-    def __init__(self, message, code=None):
+    def __init__(self, message):
         super().__init__(message)
-        if code is not None:
-            self.code = code
+
+    @property
+    def code(self):
+        """Stable machine-readable error code for this class."""
+        return type(self)._code
 
 
 class InvalidArgumentError(NexusQError, TypeError):
     """An argument had the wrong type or an invalid value."""
 
-    code = "invalid_argument"
+    _code = "invalid_argument"
 
 
 class VaultError(NexusQError, ValueError):
     """A vault operation failed in the Rust core."""
 
-    code = "vault_error"
+    _code = "vault_error"
 
 
 class InternalError(NexusQError, RuntimeError):
@@ -38,7 +43,7 @@ class InternalError(NexusQError, RuntimeError):
     exposed across the boundary.
     """
 
-    code = "internal_error"
+    _code = "internal_error"
 
 
 __all__ = [

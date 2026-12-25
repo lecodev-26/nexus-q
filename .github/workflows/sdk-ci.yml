@@ -316,7 +316,7 @@ jobs:
           .venv-clean/bin/python - <<'PY'
           import os, tempfile
           import nexusq
-          from nexusq import InvalidArgumentError, NexusQError, VaultError
+          from nexusq import InternalError, InvalidArgumentError, NexusQError, VaultError
 
           CANARY = "canary-password-337-do-not-leak"
           tmp = tempfile.mkdtemp()
@@ -370,6 +370,54 @@ jobs:
               assert CANARY not in str(exc), str(exc)
           else:
               raise AssertionError("expected failure for lone surrogate")
+          # Immutable codes: fixed per class, read-only property,
+          # never settable through the constructor.
+          expected_codes = {
+              NexusQError: "nexusq_error",
+              InvalidArgumentError: "invalid_argument",
+              VaultError: "vault_error",
+              InternalError: "internal_error",
+          }
+          for cls, code in expected_codes.items():
+              exc = cls("message")
+              assert exc.code == code, (cls, exc.code)
+              try:
+                  cls("message", code="overwritten")
+              except TypeError:
+                  pass
+              else:
+                  raise AssertionError(f"{cls} accepted a code argument")
+              try:
+                  exc.code = "overwritten"
+              except AttributeError:
+                  pass
+              else:
+                  raise AssertionError(f"{cls}.code is writable")
+              assert exc.code == code, (cls, exc.code)
+
+          # Classification depends on the explicit internal
+          # category, not the message text: reworded native errors
+          # (even carrying the canary) map to the same public type,
+          # code and fixed sanitized message.
+          for category, cls, code in [
+              ("invalid_password_type", InvalidArgumentError, "invalid_argument"),
+              ("invalid_password_encoding", InvalidArgumentError, "invalid_argument"),
+              ("invalid_path_type", InvalidArgumentError, "invalid_argument"),
+              ("invalid_path_encoding", InvalidArgumentError, "invalid_argument"),
+              ("invalid_label_type", InvalidArgumentError, "invalid_argument"),
+              ("invalid_label_encoding", InvalidArgumentError, "invalid_argument"),
+              ("vault_error", VaultError, "vault_error"),
+          ]:
+              native = TypeError(category, "reworded text " + CANARY)
+              translated = nexusq._translate_native_error(native)
+              assert isinstance(translated, cls), (category, translated)
+              assert translated.code == code, (category, translated.code)
+              assert CANARY not in str(translated), str(translated)
+          unknown = nexusq._translate_native_error(
+              ValueError("unknown_category", "reworded text " + CANARY))
+          assert isinstance(unknown, InternalError), unknown
+          assert unknown.code == "internal_error", unknown.code
+          assert CANARY not in str(unknown), str(unknown)
           print("A4 canaries and typed exceptions ok")
           PY
       - name: Test Python binding crate
