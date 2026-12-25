@@ -2,7 +2,7 @@
 
 Boundary inventory for the Python-specific scope of issue #87 (FFI/SDK
 secret ownership), completed for the initial surface in Phase 1.3
-(issue #337). This document covers **only** the Python boundary
+(issue #337) and updated in Phase 2.1 (issue #338). This document covers **only** the Python boundary
 (`nexusq._native`, implemented in `crates/nexusq-py`). Completing it
 does **not** close issue #87 globally and says nothing about the
 other bindings, which remain in maintenance mode. It also does not
@@ -104,19 +104,26 @@ of those requires a new inventory entry and the Phase 1 gate below.
 6. **Errors:** none.
 7. **Observable leaks:** none; the value is public by design.
 8. **Erasure:** not applicable.
-9. **Tests:** covered indirectly by the wheel smoke test in
-   `sdk-ci.yml`; dedicated assertions land with Phase 2 packaging.
-10. **Pending risks:** version drift between crate and package
-    metadata until Phase 2 makes the version dynamic.
+9. **Tests:** packaging gate in `sdk-ci.yml` (Phase 2.1) asserts
+   metadata version, `__version__` and workspace version agree
+   after PEP 440 normalization, on wheel and sdist installs.
+10. **Pending risks:** future independent Python patches need
+    their own version source and an explicit gate change; Cargo is
+    the single source of truth until then.
 
 ### `nexusq.backend_info()`
 
 1. **Symbol:** function `backend_info()` in
    `crates/nexusq-py/src/lib.rs`, delegating to
-   `nexusq_core::backend_info()`.
-2. **Types:** out `dict` with `name: str`, `experimental: bool`,
-   `native_available: bool`.
-3. **Secrets:** public build metadata. No secret material.
+   `nexusq_core::backend_info()`, re-exported by the public
+   package. Contract since Phase 2.1: `backend`,
+   `backend_version`, `build_variant`.
+2. **Types:** out `dict` with `backend: str`
+   (`"rustcrypto"` official / `"native"` opt-in),
+   `backend_version: str | None`, `build_variant: str`
+   (`"official"` / `"native-opt-in"`).
+3. **Secrets:** public build metadata. No secret material, paths,
+   environment, flags or machine detail.
 4. **Copies:** a fresh `dict` and `str` per call; contents public.
 5. **Ownership:** Python owns the returned dict; no Rust state is
    retained.
@@ -124,11 +131,57 @@ of those requires a new inventory entry and the Phase 1 gate below.
    message contains no secret material.
 7. **Observable leaks:** none beyond the intended public metadata.
 8. **Erasure:** not applicable.
-9. **Tests:** wheel smoke test in `sdk-ci.yml` asserts the exact
-   RustCrypto values (`rustcrypto`, `experimental=False`,
-   `native_available=False`).
-10. **Pending risks:** none known for this symbol; new fields must
-    be classified public before being added.
+9. **Tests:** packaging gate asserts the exact official values on
+   the built wheel; a dedicated CI job builds the native opt-in
+   wheel and asserts its identification. `backend_version` is
+   `None` in both: neither backend exposes an independent
+   verifiable component version distinct from the NEXUS-Q release
+   version, so none is invented or borrowed.
+10. **Pending risks:** if a backend later gains an independent
+    version, `backend_version` must identify that component
+    unambiguously and this entry must be updated in the same PR.
+
+### Typed exceptions (`nexusq.NexusQError` and subclasses)
+
+1. **Symbol:** `NexusQError`, `InvalidArgumentError`,
+   `VaultError`, `InternalError` in
+   `crates/nexusq-py/python/nexusq/exceptions.py`, raised by the
+   public package layer mapping native boundary errors.
+2. **Types:** Python exception classes with a stable `code: str`
+   (`nexusq_error`, `invalid_argument`, `vault_error`,
+   `internal_error`) defined by each class and exposed as a
+   read-only property; the constructor takes only the message,
+   so a code cannot be supplied or overwritten by callers. Codes
+   are independent of the message text.
+3. **Secrets:** messages are sanitized; no password, buffer,
+   internal path or Rust internal detail crosses in a message.
+4. **Copies:** one exception object per failure; contents are the
+   sanitized message and code only.
+5. **Ownership:** Python owns the exception; no Rust state is
+   retained and the native error is not chained (`from None`).
+6. **Errors:** the native boundary raises explicit internal
+   error categories (first exception argument, e.g.
+   `invalid_password_type`, `vault_error`); the public package
+   classifies by category only, never by message text, so
+   rewording a native message cannot change the public type or
+   code. Known argument categories map to
+   `InvalidArgumentError` with fixed sanitized messages; the
+   `vault_error` category maps to a generic
+   `VaultError("vault operation failed")` and core detail does
+   not cross; anything unrecognized maps to
+   `InternalError("internal error")`.
+7. **Observable leaks:** type, code and sanitized message only;
+   canary-tested including the vault directory path.
+8. **Erasure:** not applicable; nothing secret is stored.
+9. **Tests:** wheel smoke test asserts types, all four codes,
+   that codes cannot be set via the constructor or assigned,
+   sanitized messages and canary absence on success-adjacent
+   failure paths (core failure, validation failure, invalid
+   types, lone surrogate), and that reworded native errors keep
+   their category-based classification.
+10. **Pending risks:** new operations must add only the
+    subclasses they need, with codes registered here; do not
+    predefine exceptions for future operations.
 
 ### `nexusq.Vault` (class)
 
@@ -177,9 +230,12 @@ of those requires a new inventory entry and the Phase 1 gate below.
    call and drops it (wiping it) on every exit path. Core borrows
    the slice and retains no password copy after return.
 6. **Errors:** invalid password type, non-UTF-8 `str` (lone
-   surrogates), invalid `path`/`label` type, and core vault errors
-   (already exists, I/O, KDF) raise `ValueError` with sanitized
-   messages that never embed the password value. The password
+   surrogates) and invalid `path`/`label` type raise
+   `InvalidArgumentError` (`code="invalid_argument"`); core vault
+   errors (already exists, I/O, KDF) raise a generic
+   `VaultError` (`code="vault_error"`, message
+   `"vault operation failed"`) so internal paths and Rust detail
+   do not cross. Messages never embed the password value. The password
    argument is extracted — and a `bytearray` wiped — before
    `path`/`label` validation and before the core call, so defined
    failure paths after extraction still leave the `bytearray`

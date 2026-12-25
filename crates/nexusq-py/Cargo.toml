@@ -13,7 +13,7 @@ categories = ["cryptography", "api-bindings"]
 repository.workspace = true
 
 [lib]
-name = "nexusq_py"
+name = "_native"
 crate-type = ["cdylib", "rlib"]
 
 [features]
@@ -23,7 +23,7 @@ native-backend-portable = ["nexusq-core/native-backend-portable"]
 
 [dependencies]
 nexusq-core = { path = "../nexusq-core", version = "4.2.0", default-features = false }
-pyo3 = { version = "0.29", features = ["extension-module", "abi3-py314"] }
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py311"] }
 zeroize = { workspace = true }
 
 [dev-dependencies]

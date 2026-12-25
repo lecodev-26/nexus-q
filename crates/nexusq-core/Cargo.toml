@@ -59,9 +59,10 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 [lints.rust]
-# deny (not forbid) so the single, explicitly justified Windows FFI
-# exception in src/storage/atomic.rs (MoveFileExW) can carry a local
-# #[allow(unsafe_code)] with SAFETY documentation. Every other unsafe
+# deny (not forbid) so the explicitly justified Windows FFI
+# exceptions in src/storage/atomic.rs (MoveFileExW) and
+# src/storage/file_lock.rs (GetFileInformationByHandle) can carry a
+# local #[allow(unsafe_code)] with SAFETY documentation. Every other unsafe
 # block in this crate remains a hard error, matching #![deny(unsafe_code)]
 # in lib.rs. Do not add further exceptions without the same justification.
 unsafe_code = "deny"

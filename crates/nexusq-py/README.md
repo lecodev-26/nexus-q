@@ -1,16 +1,16 @@
 # NEXUS-Q Python SDK
 
 
-> **Active product, in development.** By explicit project decision on 2026-12-18, Python left maintenance mode and is being rebuilt as a complete NEXUS-Q product (SDK, CLI, vault, server) under the [governance and API contract](../../docs/python/README.md). The binding currently in this repository and on PyPI is still the historical, limited surface described below: it does not yet provide the complete product, whose first release is targeted at 4.2.0, and it is not recommended for new production deployments until that release ships. All other legacy bindings remain in maintenance mode.
+> **Active product, in development.** NEXUS-Q v4.2.0 is published. By explicit project decision on 2026-12-18, Python left maintenance mode and is being rebuilt as a complete NEXUS-Q product (SDK, CLI, vault, server) under the [governance and API contract](../../docs/python/README.md). The Python API available today is still the limited surface described below: it does not yet provide the complete product (no unlock, key operations, CLI or server yet), so evaluate it against that surface, not against the full Rust product. All other legacy bindings remain in maintenance mode.
 
 Python bindings for NEXUS-Q using PyO3. The binding is a thin native wrapper
 over `nexusq-core`; it does not reimplement cryptography or business logic.
 
 ## Requirements
 
-- Python 3.14 or newer for the current `abi3-py314` build target.
-- Rust 1.85 or newer.
-- `maturin` for building/installing the extension.
+- Python 3.11 or newer (`abi3-py311` wheel).
+- Rust 1.88 or newer.
+- `maturin>=1.9.3,<2` for building/installing the extension.
 
 ## Development build
 
@@ -21,7 +21,8 @@ cd crates/nexusq-py
 maturin develop
 ```
 
-The resulting module is imported as `nexusq`.
+The resulting package is imported as `nexusq`; the native
+boundary is the private `nexusq._native` module.
 
 ## Current API
 
@@ -38,11 +39,17 @@ print(vault.format_version)
 
 The current binding exposes:
 
-- `nexusq.__version__`
+- `nexusq.__version__` (from Cargo, the single version source)
 - `nexusq.version()`
+- `nexusq.backend_info()`
 - `nexusq.Vault.create(path, password, label=None)`
 - `Vault.path`
 - `Vault.format_version`
+- Typed exceptions: `NexusQError` (`code="nexusq_error"`),
+  `InvalidArgumentError` (`code="invalid_argument"`),
+  `VaultError` (`code="vault_error"`), `InternalError`
+  (`code="internal_error"`), with sanitized messages and
+  read-only, class-defined codes
 
 ## Architecture
 
@@ -54,10 +61,17 @@ More operations will be exposed as the public Rust API grows.
 
 ## Backend capability reporting
 
-`nexusq.backend_info()` returns the provider compiled into the extension:
-`name`, `experimental`, and `native_available`. The default wheel reports
-`rustcrypto`. Experimental builds must be built explicitly with
-`--features native-backend`; this is a build-time choice, not runtime dispatch.
+`nexusq.backend_info()` returns a small stable contract:
+`backend` (the provider actually compiled in: `rustcrypto` for
+official wheels, `native` for native opt-in source builds),
+`backend_version`, and `build_variant` (`official` or
+`native-opt-in`). `backend_version` is currently `None`: neither
+backend exposes an independent verifiable component version
+distinct from the NEXUS-Q release version, so none is invented or
+borrowed from it. Native builds must be requested explicitly with
+`--features native-backend`; this is a build-time choice, not
+runtime dispatch, and CI builds that variant to verify its
+identification.
 
 ## Sensitive data handling and zeroization
 
