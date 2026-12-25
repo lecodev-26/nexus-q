@@ -256,7 +256,127 @@ jobs:
           cargo doc -p nexusq-core -p nexusq-cli -p nexusq-server -p nexusq-c -p nexusq-py --locked --no-deps
 
   python:
-    name: Python PyO3 SDK
+    name: Python PyO3 SDK (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build distributable Python wheel
+        run: |
+          python -m venv .venv-build
+          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
+          .venv-build/bin/maturin build --manifest-path crates/nexusq-py/Cargo.toml \
+            --interpreter .venv-build/bin/python --release --out dist
+          ls dist
+          # abi3-py311 tag required on the built wheel.
+          ls dist/*cp311-abi3-*.whl
+      - name: Install wheel in clean venv and verify packaging gate
+        run: |
+          python -m venv .venv-clean
+          .venv-clean/bin/python -m pip install --no-deps dist/*.whl
+          .venv-clean/bin/python - <<'PY'
+          import importlib.metadata, pathlib, re
+          import nexusq
+
+          def pep440(v):
+              return re.sub(r"[-_.]+", ".", v).lower()
+
+          metadata_version = importlib.metadata.version("nexusq")
+          workspace = pathlib.Path("Cargo.toml").read_text()
+          workspace_version = re.search(
+              r'\[workspace\.package\][^\[]*?version = "([^"]+)"', workspace, re.S
+          ).group(1)
+          assert pep440(metadata_version) == pep440(nexusq.__version__), (
+              metadata_version, nexusq.__version__)
+          assert pep440(metadata_version) == pep440(workspace_version), (
+              metadata_version, workspace_version)
+          assert nexusq.version() == nexusq.__version__
+
+          pkg = pathlib.Path(nexusq.__file__).parent
+          for name in ["py.typed", "__init__.pyi", "exceptions.pyi"]:
+              assert (pkg / name).is_file(), f"missing {name} in installed package"
+
+          info = nexusq.backend_info()
+          assert info == {
+              "backend": "rustcrypto",
+              "backend_version": None,
+              "build_variant": "official",
+          }, info
+          print("packaging gate ok", metadata_version, info)
+          PY
+      - name: Smoke test A4 canaries and typed exceptions
+        run: |
+          .venv-clean/bin/python - <<'PY'
+          import os, tempfile
+          import nexusq
+          from nexusq import InvalidArgumentError, NexusQError, VaultError
+
+          CANARY = "canary-password-337-do-not-leak"
+          tmp = tempfile.mkdtemp()
+          def path(name):
+              return os.path.join(tmp, name)
+
+          v = nexusq.Vault.create(path("str.nqv"), CANARY)
+          assert CANARY not in repr(v), repr(v)
+          v = nexusq.Vault.create(path("bytes.nqv"), CANARY.encode())
+          assert CANARY not in repr(v), repr(v)
+          buf = bytearray(CANARY.encode())
+          v = nexusq.Vault.create(path("bytearray.nqv"), buf, "label")
+          assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped"
+          assert CANARY not in repr(v), repr(v)
+
+          # Core failure: typed VaultError, stable code, sanitized.
+          buf = bytearray(CANARY.encode())
+          try:
+              nexusq.Vault.create(path("bytearray.nqv"), buf)
+          except VaultError as exc:
+              assert isinstance(exc, NexusQError)
+              assert exc.code == "vault_error", exc.code
+              assert CANARY not in str(exc), str(exc)
+              assert tmp not in str(exc), str(exc)
+          else:
+              raise AssertionError("expected failure for existing vault")
+          assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped on core failure"
+
+          # Validation failures: InvalidArgumentError with stable code.
+          for bad_args in [(123, None), (path("x.nqv"), 123)]:
+              buf = bytearray(CANARY.encode())
+              try:
+                  nexusq.Vault.create(bad_args[0], buf, bad_args[1])
+              except InvalidArgumentError as exc:
+                  assert exc.code == "invalid_argument", exc.code
+                  assert CANARY not in str(exc), str(exc)
+              else:
+                  raise AssertionError("expected validation failure")
+              assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped on validation failure"
+
+          for bad in [123, None, [CANARY], memoryview(CANARY.encode())]:
+              try:
+                  nexusq.Vault.create(path("bad.nqv"), bad)
+              except InvalidArgumentError as exc:
+                  assert CANARY not in str(exc), str(exc)
+              else:
+                  raise AssertionError(f"expected failure for {type(bad)}")
+          try:
+              nexusq.Vault.create(path("bad.nqv"), "\ud800" + CANARY)
+          except InvalidArgumentError as exc:
+              assert CANARY not in str(exc), str(exc)
+          else:
+              raise AssertionError("expected failure for lone surrogate")
+          print("A4 canaries and typed exceptions ok")
+          PY
+      - name: Test Python binding crate
+        run: cargo test -p nexusq-py --locked
+
+  python-sdist:
+    name: Python sdist install (clean venv)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -264,92 +384,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - name: Build distributable Python wheel
+      - name: Build sdist
+        run: |
+          python -m venv .venv-build
+          .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
+          .venv-build/bin/maturin sdist --manifest-path crates/nexusq-py/Cargo.toml --out dist
+          ls dist
+      - name: Install sdist in clean venv (builds wheel from sdist)
+        run: |
+          python -m venv .venv-sdist
+          .venv-sdist/bin/python -m pip install --upgrade pip
+          .venv-sdist/bin/python -m pip install --no-deps dist/*.tar.gz
+          .venv-sdist/bin/python - <<'PY'
+          import importlib.metadata, pathlib, re
+          import nexusq
+          def pep440(v):
+              return re.sub(r"[-_.]+", ".", v).lower()
+          assert pep440(importlib.metadata.version("nexusq")) == pep440(nexusq.__version__)
+          pkg = pathlib.Path(nexusq.__file__).parent
+          assert (pkg / "py.typed").is_file()
+          assert nexusq.backend_info()["build_variant"] == "official"
+          print("sdist gate ok", nexusq.__version__)
+          PY
+
+  python-native-opt-in:
+    name: Python native opt-in identification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build native opt-in wheel
         run: |
           python -m venv .venv-build
           .venv-build/bin/python -m pip install --upgrade pip 'maturin>=1.8,<2'
           .venv-build/bin/maturin build --manifest-path crates/nexusq-py/Cargo.toml \
-            --interpreter .venv-build/bin/python --release --out dist
-      - name: Install wheel without a build toolchain
+            --interpreter .venv-build/bin/python --release --out dist \
+            --features native-backend
+      - name: Verify native identification via backend_info
         run: |
           python -m venv .venv-clean
           .venv-clean/bin/python -m pip install --no-deps dist/*.whl
           .venv-clean/bin/python - <<'PY'
           import nexusq
           info = nexusq.backend_info()
-          assert info['name'] == 'rustcrypto', info
-          assert info['experimental'] is False, info
-          assert info['native_available'] is False, info
-          print(info)
+          assert info == {
+              "backend": "native",
+              "backend_version": None,
+              "build_variant": "native-opt-in",
+          }, info
+          print("native opt-in identification ok", info)
           PY
-      - name: Smoke test A4 password extractor canaries
-        run: |
-          .venv-clean/bin/python - <<'PY'
-          import os, tempfile
-          import nexusq
-
-          # Canaries prove non-exposure via errors/repr and wipe
-          # observation of bytearray input; they are not proof of
-          # physical zeroization. str/bytes originals cannot be
-          # wiped by the binding (documented contract limit).
-          CANARY = "canary-password-337-do-not-leak"
-          tmp = tempfile.mkdtemp()
-
-          def path(name):
-              return os.path.join(tmp, name)
-
-          # str and bytes still work.
-          v = nexusq.Vault.create(path("str.nqv"), CANARY)
-          assert CANARY not in repr(v), repr(v)
-          v = nexusq.Vault.create(path("bytes.nqv"), CANARY.encode())
-          assert CANARY not in repr(v), repr(v)
-
-          # bytearray is wiped after success.
-          buf = bytearray(CANARY.encode())
-          v = nexusq.Vault.create(path("bytearray.nqv"), buf, "label")
-          assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped"
-          assert CANARY not in repr(v), repr(v)
-
-          # bytearray stays wiped after a core failure (file exists).
-          buf = bytearray(CANARY.encode())
-          try:
-              nexusq.Vault.create(path("bytearray.nqv"), buf)
-          except ValueError as exc:
-              assert CANARY not in str(exc), str(exc)
-          else:
-              raise AssertionError("expected failure for existing vault")
-          assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped on core failure"
-
-          # bytearray stays wiped after invalid path/label validation.
-          for bad_args in [(123, None), (path("x.nqv"), 123)]:
-              buf = bytearray(CANARY.encode())
-              try:
-                  nexusq.Vault.create(bad_args[0], buf, bad_args[1])
-              except TypeError as exc:
-                  assert CANARY not in str(exc), str(exc)
-              else:
-                  raise AssertionError("expected validation failure")
-              assert bytes(buf) == bytes(len(CANARY)), "bytearray not wiped on validation failure"
-
-          # Invalid password types and unencodable str: sanitized errors.
-          for bad in [123, None, [CANARY], memoryview(CANARY.encode())]:
-              try:
-                  nexusq.Vault.create(path("bad.nqv"), bad)
-              except TypeError as exc:
-                  assert CANARY not in str(exc), str(exc)
-              else:
-                  raise AssertionError(f"expected failure for {type(bad)}")
-          try:
-              nexusq.Vault.create(path("bad.nqv"), "\ud800" + CANARY)
-          except ValueError as exc:
-              assert CANARY not in str(exc), str(exc)
-          else:
-              raise AssertionError("expected failure for lone surrogate")
-
-          print("A4 extractor canaries ok")
-          PY
-      - name: Test Python binding crate
-        run: cargo test -p nexusq-py --locked
 
   go:
     name: Go cgo SDK
