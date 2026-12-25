@@ -149,24 +149,36 @@ of those requires a new inventory entry and the Phase 1 gate below.
    public package layer mapping native boundary errors.
 2. **Types:** Python exception classes with a stable `code: str`
    (`nexusq_error`, `invalid_argument`, `vault_error`,
-   `internal_error`) independent of the message text.
+   `internal_error`) defined by each class and exposed as a
+   read-only property; the constructor takes only the message,
+   so a code cannot be supplied or overwritten by callers. Codes
+   are independent of the message text.
 3. **Secrets:** messages are sanitized; no password, buffer,
    internal path or Rust internal detail crosses in a message.
 4. **Copies:** one exception object per failure; contents are the
    sanitized message and code only.
 5. **Ownership:** Python owns the exception; no Rust state is
    retained and the native error is not chained (`from None`).
-6. **Errors:** known argument errors map to
-   `InvalidArgumentError`; core vault failures map to a generic
-   `VaultError("vault operation failed")`; unexpected failures
-   map to `InternalError("internal error")`.
+6. **Errors:** the native boundary raises explicit internal
+   error categories (first exception argument, e.g.
+   `invalid_password_type`, `vault_error`); the public package
+   classifies by category only, never by message text, so
+   rewording a native message cannot change the public type or
+   code. Known argument categories map to
+   `InvalidArgumentError` with fixed sanitized messages; the
+   `vault_error` category maps to a generic
+   `VaultError("vault operation failed")` and core detail does
+   not cross; anything unrecognized maps to
+   `InternalError("internal error")`.
 7. **Observable leaks:** type, code and sanitized message only;
    canary-tested including the vault directory path.
 8. **Erasure:** not applicable; nothing secret is stored.
-9. **Tests:** wheel smoke test asserts types, codes, sanitized
-   messages and canary absence on success-adjacent failure paths
-   (core failure, validation failure, invalid types, lone
-   surrogate).
+9. **Tests:** wheel smoke test asserts types, all four codes,
+   that codes cannot be set via the constructor or assigned,
+   sanitized messages and canary absence on success-adjacent
+   failure paths (core failure, validation failure, invalid
+   types, lone surrogate), and that reworded native errors keep
+   their category-based classification.
 10. **Pending risks:** new operations must add only the
     subclasses they need, with codes registered here; do not
     predefine exceptions for future operations.
