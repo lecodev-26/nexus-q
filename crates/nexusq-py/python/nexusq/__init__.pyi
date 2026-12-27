@@ -1,10 +1,9 @@
 from typing import TypedDict
-from .exceptions import (
-    InternalError as InternalError,
-    InvalidArgumentError as InvalidArgumentError,
-    NexusQError as NexusQError,
-    VaultError as VaultError,
-)
+
+from .exceptions import InternalError as InternalError
+from .exceptions import InvalidArgumentError as InvalidArgumentError
+from .exceptions import NexusQError as NexusQError
+from .exceptions import VaultError as VaultError
 
 __version__: str
 
