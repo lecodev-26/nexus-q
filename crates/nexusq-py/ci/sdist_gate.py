@@ -9,9 +9,7 @@ from packaging.version import Version
 
 metadata_version = importlib.metadata.version("nexusq")
 workspace = pathlib.Path("Cargo.toml").read_text()
-match = re.search(
-    r'\[workspace\.package\][^\[]*?version = "([^"]+)"', workspace, re.S
-)
+match = re.search(r'\[workspace\.package\][^\[]*?version = "([^"]+)"', workspace, re.S)
 assert match is not None
 workspace_version = match.group(1)
 assert Version(metadata_version) == Version(nexusq.__version__), (
