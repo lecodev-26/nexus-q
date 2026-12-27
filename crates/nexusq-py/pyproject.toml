@@ -43,3 +43,23 @@ Documentation = "https://nexus-q.link"
 [tool.maturin]
 module-name = "nexusq._native"
 python-source = "python"
+
+# CI-only quality gates (Phase 2.2, #339). These tools are never
+# runtime dependencies of the SDK.
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = "python/nexusq"
+
+[[tool.mypy.overrides]]
+# The private PyO3 boundary has no stub yet; it is typed as Any at
+# this single import point and never re-exported.
+module = "nexusq._native"
+ignore_missing_imports = true

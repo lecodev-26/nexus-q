@@ -9,17 +9,19 @@ they never embed passwords, buffers, internal paths or Rust
 internals.
 """
 
+from typing import ClassVar
+
 
 class NexusQError(Exception):
     """Base class for all NEXUS-Q Python errors."""
 
-    _code = "nexusq_error"
+    _code: ClassVar[str] = "nexusq_error"
 
-    def __init__(self, message):
+    def __init__(self, message: str) -> None:
         super().__init__(message)
 
     @property
-    def code(self):
+    def code(self) -> str:
         """Stable machine-readable error code for this class."""
         return type(self)._code
 
@@ -27,13 +29,13 @@ class NexusQError(Exception):
 class InvalidArgumentError(NexusQError, TypeError):
     """An argument had the wrong type or an invalid value."""
 
-    _code = "invalid_argument"
+    _code: ClassVar[str] = "invalid_argument"
 
 
 class VaultError(NexusQError, ValueError):
     """A vault operation failed in the Rust core."""
 
-    _code = "vault_error"
+    _code: ClassVar[str] = "vault_error"
 
 
 class InternalError(NexusQError, RuntimeError):
@@ -43,7 +45,7 @@ class InternalError(NexusQError, RuntimeError):
     exposed across the boundary.
     """
 
-    _code = "internal_error"
+    _code: ClassVar[str] = "internal_error"
 
 
 __all__ = [
