@@ -6,7 +6,7 @@ exported. No cryptography is implemented in Python: operations
 delegate to the Rust core.
 """
 
-from typing import Any
+from typing import Any, cast
 
 from . import _native
 from .exceptions import (
@@ -18,7 +18,7 @@ from .exceptions import (
 
 # Version comes from the Rust crate (Cargo is the single source of
 # truth in this phase); there is no second manual version here.
-__version__: str = _native.__version__
+__version__: str = cast(str, _native.__version__)
 
 # Explicit internal error categories raised by the native
 # boundary as the first exception argument. Classification depends
@@ -57,7 +57,7 @@ def _translate_native_error(exc: BaseException) -> NexusQError:
 
 def version() -> str:
     """Return the NEXUS-Q version string."""
-    return _native.version()
+    return cast(str, _native.version())
 
 
 def backend_info() -> dict[str, str | None]:
@@ -76,7 +76,7 @@ def backend_info() -> dict[str, str | None]:
         configuration (RustCrypto), ``"native-opt-in"`` when the
         native backend was explicitly enabled at build time.
     """
-    return _native.backend_info()
+    return cast("dict[str, str | None]", _native.backend_info())
 
 
 class Vault:
@@ -111,12 +111,12 @@ class Vault:
     @property
     def path(self) -> str:
         """Path of the vault file."""
-        return self._inner.path
+        return cast(str, self._inner.path)
 
     @property
     def format_version(self) -> int:
         """Format version of the vault file."""
-        return self._inner.format_version
+        return cast(int, self._inner.format_version)
 
     def __repr__(self) -> str:
         return repr(self._inner)

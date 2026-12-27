@@ -15,9 +15,13 @@ match = re.search(
 assert match is not None
 workspace_version = match.group(1)
 assert Version(metadata_version) == Version(nexusq.__version__), (
-    metadata_version, nexusq.__version__)
+    metadata_version,
+    nexusq.__version__,
+)
 assert Version(metadata_version) == Version(workspace_version), (
-    metadata_version, workspace_version)
+    metadata_version,
+    workspace_version,
+)
 assert nexusq.version() == nexusq.__version__
 
 pkg = pathlib.Path(nexusq.__file__).parent

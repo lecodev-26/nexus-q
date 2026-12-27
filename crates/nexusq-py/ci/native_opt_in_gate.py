@@ -1,6 +1,7 @@
 """Native opt-in identification gate."""
 
 import nexusq
+
 info = nexusq.backend_info()
 assert info == {
     "backend": "native",

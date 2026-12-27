@@ -8,8 +8,11 @@ from nexusq import InternalError, InvalidArgumentError, NexusQError, VaultError
 
 CANARY = "canary-password-337-do-not-leak"
 tmp = tempfile.mkdtemp()
+
+
 def path(name):
     return os.path.join(tmp, name)
+
 
 v = nexusq.Vault.create(path("str.nqv"), CANARY)
 assert CANARY not in repr(v), repr(v)
@@ -102,7 +105,8 @@ for category, cls, code in [
     assert translated.code == code, (category, translated.code)
     assert CANARY not in str(translated), str(translated)
 unknown = nexusq._translate_native_error(
-    ValueError("unknown_category", "reworded text " + CANARY))
+    ValueError("unknown_category", "reworded text " + CANARY)
+)
 assert isinstance(unknown, InternalError), unknown
 assert unknown.code == "internal_error", unknown.code
 assert CANARY not in str(unknown), str(unknown)
