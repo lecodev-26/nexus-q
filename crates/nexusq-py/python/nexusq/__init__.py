@@ -8,7 +8,7 @@ delegate to the Rust core.
 
 from typing import Any, cast
 
-from . import _native
+import nexusq._native as _native
 from .exceptions import (
     InternalError,
     InvalidArgumentError,
