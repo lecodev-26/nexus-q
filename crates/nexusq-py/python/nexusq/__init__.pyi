@@ -1,5 +1,4 @@
 from typing import TypedDict
-
 from .exceptions import (
     InternalError as InternalError,
     InvalidArgumentError as InvalidArgumentError,
