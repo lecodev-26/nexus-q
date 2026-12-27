@@ -254,10 +254,10 @@ mod tests {
         // Extraction and wipe happen before downstream validation
         // or core calls, so a later failure cannot un-wipe input.
         let mut input = CANARY.to_vec();
-        let result: Result<(), &'static str> = (|| {
+        let result: Result<(), &'static str> = {
             let _password = extract_password_bytes(PasswordInput::Mutable(&mut input));
             Err("simulated downstream failure")
-        })();
+        };
         assert!(result.is_err());
         assert!(input.iter().all(|byte| *byte == 0), "bytearray not wiped");
     }

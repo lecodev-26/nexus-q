@@ -6,7 +6,10 @@ exported. No cryptography is implemented in Python: operations
 delegate to the Rust core.
 """
 
-from . import _native
+from typing import Any, cast
+
+import nexusq._native as _native
+
 from .exceptions import (
     InternalError,
     InvalidArgumentError,
@@ -16,7 +19,7 @@ from .exceptions import (
 
 # Version comes from the Rust crate (Cargo is the single source of
 # truth in this phase); there is no second manual version here.
-__version__ = _native.__version__
+__version__: str = cast(str, _native.__version__)
 
 # Explicit internal error categories raised by the native
 # boundary as the first exception argument. Classification depends
@@ -34,7 +37,7 @@ _ARGUMENT_ERROR_MESSAGES = {
 _VAULT_ERROR_CATEGORY = "vault_error"
 
 
-def _translate_native_error(exc):
+def _translate_native_error(exc: BaseException) -> NexusQError:
     """Map a native boundary error to a public typed exception.
 
     Known errors are classified by their explicit internal
@@ -53,12 +56,12 @@ def _translate_native_error(exc):
     return InternalError("internal error")
 
 
-def version():
+def version() -> str:
     """Return the NEXUS-Q version string."""
-    return _native.version()
+    return cast(str, _native.version())
 
 
-def backend_info():
+def backend_info() -> dict[str, str | None]:
     """Return truthful build-time backend metadata.
 
     Keys:
@@ -74,7 +77,7 @@ def backend_info():
         configuration (RustCrypto), ``"native-opt-in"`` when the
         native backend was explicitly enabled at build time.
     """
-    return _native.backend_info()
+    return cast("dict[str, str | None]", _native.backend_info())
 
 
 class Vault:
@@ -86,11 +89,13 @@ class Vault:
 
     __slots__ = ("_inner",)
 
-    def __init__(self, inner):
-        self._inner = inner
+    def __init__(self, inner: Any) -> None:
+        self._inner: Any = inner
 
     @classmethod
-    def create(cls, path, password, label=None):
+    def create(
+        cls, path: str, password: str | bytes | bytearray, label: str | None = None
+    ) -> "Vault":
         """Create a new vault at ``path`` with ``password``.
 
         ``password`` accepts ``str | bytes | bytearray``. A
@@ -105,16 +110,16 @@ class Vault:
         return cls(inner)
 
     @property
-    def path(self):
+    def path(self) -> str:
         """Path of the vault file."""
-        return self._inner.path
+        return cast(str, self._inner.path)
 
     @property
-    def format_version(self):
+    def format_version(self) -> int:
         """Format version of the vault file."""
-        return self._inner.format_version
+        return cast(int, self._inner.format_version)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return repr(self._inner)
 
 

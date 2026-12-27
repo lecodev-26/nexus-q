@@ -1,0 +1,212 @@
+name: Python CI
+
+# Phase 2.2 (#339): dedicated, isolated workflow for the Python
+# package. The manual Python jobs in sdk-ci.yml stay untouched for
+# now; they are only retired in a later step once this workflow has
+# proven equivalent coverage in GitHub Actions. No publication in
+# this workflow: no PyPI upload, no tags, no releases, no secrets.
+
+on:
+  pull_request:
+    branches: [main]
+    # Complete transitive coverage: nexusq-py depends on
+    # nexusq-core, which pulls in the ML-KEM/ML-DSA/kernels and
+    # native-backend crates (and their vendored code) indirectly,
+    # so any crate change can change the built wheel. Listing only
+    # direct dependencies would silently skip this workflow.
+    paths:
+      - 'crates/**'
+      - 'vendor/**'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - '.github/workflows/python-ci.yml'
+  push:
+    branches: [main]
+    # Complete transitive coverage: nexusq-py depends on
+    # nexusq-core, which pulls in the ML-KEM/ML-DSA/kernels and
+    # native-backend crates (and their vendored code) indirectly,
+    # so any crate change can change the built wheel. Listing only
+    # direct dependencies would silently skip this workflow.
+    paths:
+      - 'crates/**'
+      - 'vendor/**'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - '.github/workflows/python-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexusq-python-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-type:
+    name: Python lint and types (ruff, mypy --strict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CI-only quality tools
+        run: python -m pip install --upgrade pip 'ruff>=0.8,<1' 'mypy>=1.11,<2'
+      - name: Ruff check
+        working-directory: crates/nexusq-py
+        run: ruff check python ci
+      - name: Ruff format check
+        working-directory: crates/nexusq-py
+        run: ruff format --check python ci
+      - name: Mypy strict
+        working-directory: crates/nexusq-py
+        run: mypy --strict --config-file pyproject.toml
+
+  rust-lint-test:
+    name: Python binding crate (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-ci-rust-lint-test
+      - name: Check formatting
+        run: cargo fmt -p nexusq-py -- --check
+      - name: Clippy
+        run: cargo clippy -p nexusq-py --all-targets --locked -- -D warnings
+      - name: Test Python binding crate
+        run: cargo test -p nexusq-py --locked
+
+  wheel:
+    name: Wheel ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-ci-wheel-${{ matrix.os }}-${{ matrix.python-version }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build distributable Python wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
+          python -m maturin build --manifest-path crates/nexusq-py/Cargo.toml \
+            --interpreter "$(python -c 'import sys; print(sys.executable.replace(chr(92), chr(47)))')" \
+            --release --out dist
+          ls dist
+          # abi3-py311 tag required on the built wheel.
+          ls dist/*cp311-abi3-*.whl
+      - name: Install wheel in clean venv and run gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv-clean
+          # venv layout differs: Scripts/python.exe on Windows,
+          # bin/python on Ubuntu/macOS. Never activate; call the
+          # interpreter by explicit path.
+          if [ -f .venv-clean/Scripts/python.exe ]; then
+            VENV_PY=.venv-clean/Scripts/python.exe
+          else
+            VENV_PY=.venv-clean/bin/python
+          fi
+          wheels=(dist/*cp311-abi3-*.whl)
+          test "${#wheels[@]}" -eq 1
+          "$VENV_PY" -m pip install --upgrade pip
+          "$VENV_PY" -m pip install --no-deps "${wheels[0]}"
+          # CI-only test dependency for PEP 440 comparison; never an
+          # SDK runtime dependency.
+          "$VENV_PY" -m pip install packaging
+          "$VENV_PY" crates/nexusq-py/ci/packaging_gate.py
+          "$VENV_PY" crates/nexusq-py/ci/canaries.py
+
+  sdist:
+    name: Python sdist install (clean venv)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-ci-sdist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build sdist
+        run: |
+          python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
+          python -m maturin sdist --manifest-path crates/nexusq-py/Cargo.toml --out dist
+          ls dist
+      - name: Install sdist in clean venv (builds wheel from sdist)
+        run: |
+          python -m venv .venv-sdist
+          .venv-sdist/bin/python -m pip install --upgrade pip
+          .venv-sdist/bin/python -m pip install --no-deps dist/*.tar.gz
+          .venv-sdist/bin/python -m pip install packaging
+          .venv-sdist/bin/python crates/nexusq-py/ci/sdist_gate.py
+
+  native-opt-in:
+    name: Python native opt-in identification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-ci-native-opt-in
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build native opt-in wheel
+        run: |
+          python -m pip install --upgrade pip 'maturin>=1.9.3,<2'
+          python -m maturin build --manifest-path crates/nexusq-py/Cargo.toml \
+            --interpreter "$(python -c 'import sys; print(sys.executable.replace(chr(92), chr(47)))')" \
+            --release --out dist --features native-backend
+      - name: Verify native identification via backend_info
+        run: |
+          python -m venv .venv-clean
+          .venv-clean/bin/python -m pip install --no-deps dist/*.whl
+          .venv-clean/bin/python crates/nexusq-py/ci/native_opt_in_gate.py
+
+  supply-chain:
+    name: Python dependency policy (cargo audit, cargo deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-ci-supply-chain
+      - name: Install pinned cargo-audit and cargo-deny
+        run: |
+          cargo install --locked cargo-audit --version 0.23.0
+          cargo install --locked cargo-deny --version 0.19.9
+      - name: Audit root workspace lockfile
+        run: cargo audit --file Cargo.lock
+      - name: Audit native-backend lockfile (native opt-in)
+        run: cargo audit --no-fetch --file crates/nexusq-native-backend/Cargo.lock
+      - name: Check root workspace dependency policy
+        run: cargo deny --manifest-path Cargo.toml check --config deny.toml
