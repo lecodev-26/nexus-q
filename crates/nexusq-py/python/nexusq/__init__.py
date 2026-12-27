@@ -8,13 +8,14 @@ delegate to the Rust core.
 
 from typing import Any, cast
 
+import nexusq._native as _native
+
 from .exceptions import (
     InternalError,
     InvalidArgumentError,
     NexusQError,
     VaultError,
 )
-import nexusq._native as _native
 
 # Version comes from the Rust crate (Cargo is the single source of
 # truth in this phase); there is no second manual version here.
