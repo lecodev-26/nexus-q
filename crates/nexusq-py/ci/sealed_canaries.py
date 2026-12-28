@@ -111,12 +111,8 @@ def check_sealed():
 
         # Structural / unknown-suite keep distinct codes; not
         # every altered byte is promised to be open_failed.
-        expect_sealed(
-            "invalid_artifact", sealed_open, pair, CONTEXT, flip(artifact, 0)
-        )
-        expect_sealed(
-            "invalid_artifact", sealed_open, pair, CONTEXT, flip(artifact, 4)
-        )
+        expect_sealed("invalid_artifact", sealed_open, pair, CONTEXT, flip(artifact, 0))
+        expect_sealed("invalid_artifact", sealed_open, pair, CONTEXT, flip(artifact, 4))
         for suite in [b"\x00\x00", b"\x00\x02", b"\xff\xff"]:
             mutated = bytearray(artifact)
             mutated[5:7] = suite

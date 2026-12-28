@@ -917,25 +917,47 @@ fn sealed_error(code: &'static str, message: &'static str) -> PyErr {
 /// are `invalid_argument`; the rest keep their stable core code
 /// as the category so Python can raise `SealedError` with that
 /// exact `code`. Messages are fixed and never embed input.
-fn map_sealed_error(error: CoreSealedError) -> PyErr {
+/// Pure mapping (no Python objects): `(is_type_error, code,
+/// message)`. Kept separate from `PyErr` construction so the
+/// crate tests can verify every code without linking libpython
+/// (the `extension-module` feature intentionally does not link
+/// it, so a test touching Python symbols fails to link).
+fn sealed_error_category(error: CoreSealedError) -> (bool, &'static str, &'static str) {
     match error {
         CoreSealedError::InvalidContext
         | CoreSealedError::PlaintextTooLarge
-        | CoreSealedError::InvalidRecipientPublicKey => invalid_argument(),
-        CoreSealedError::UnsupportedSuite => {
-            sealed_error("sealed_unsupported_suite", "unsupported sealed suite")
+        | CoreSealedError::InvalidRecipientPublicKey => {
+            (true, "invalid_argument", "invalid argument")
         }
+        CoreSealedError::UnsupportedSuite => (
+            false,
+            "sealed_unsupported_suite",
+            "unsupported sealed suite",
+        ),
         CoreSealedError::InvalidArtifact => {
-            sealed_error("sealed_invalid_artifact", "invalid sealed artifact")
+            (false, "sealed_invalid_artifact", "invalid sealed artifact")
         }
-        CoreSealedError::OpenFailed => sealed_error("sealed_open_failed", "sealed opening failed"),
-        CoreSealedError::Randomness => {
-            sealed_error("sealed_randomness_failed", "sealed randomness failed")
-        }
-        CoreSealedError::EncryptionFailed => {
-            sealed_error("sealed_encryption_failed", "sealed encryption failed")
-        }
-        _ => sealed_error("sealed_open_failed", "sealed opening failed"),
+        CoreSealedError::OpenFailed => (false, "sealed_open_failed", "sealed opening failed"),
+        CoreSealedError::Randomness => (
+            false,
+            "sealed_randomness_failed",
+            "sealed randomness failed",
+        ),
+        CoreSealedError::EncryptionFailed => (
+            false,
+            "sealed_encryption_failed",
+            "sealed encryption failed",
+        ),
+        _ => (false, "sealed_open_failed", "sealed opening failed"),
+    }
+}
+
+fn map_sealed_error(error: CoreSealedError) -> PyErr {
+    let (is_type_error, code, message) = sealed_error_category(error);
+    if is_type_error {
+        argument_error(code, message)
+    } else {
+        sealed_error(code, message)
     }
 }
 
@@ -1308,40 +1330,48 @@ mod tests {
 
     #[test]
     fn sealed_error_mapping_keeps_stable_codes() {
-        // Category is the first arg; caller-input failures are
-        // invalid_argument, the rest mirror core codes.
+        // Pure mapping: caller-input failures are TypeError
+        // invalid_argument; the rest are ValueError with stable
+        // core codes. No Python objects here: extension-module
+        // builds do not link libpython, so touching Python
+        // symbols in a crate test breaks linking. The Python
+        // side of this contract (exception type, code, message)
+        // is covered by ci/sealed_canaries.py in the wheel.
         let cases = [
-            (CoreSealedError::InvalidContext, "invalid_argument"),
-            (CoreSealedError::PlaintextTooLarge, "invalid_argument"),
+            (CoreSealedError::InvalidContext, true, "invalid_argument"),
+            (CoreSealedError::PlaintextTooLarge, true, "invalid_argument"),
             (
                 CoreSealedError::InvalidRecipientPublicKey,
+                true,
                 "invalid_argument",
             ),
             (
                 CoreSealedError::UnsupportedSuite,
+                false,
                 "sealed_unsupported_suite",
             ),
-            (CoreSealedError::InvalidArtifact, "sealed_invalid_artifact"),
-            (CoreSealedError::OpenFailed, "sealed_open_failed"),
-            (CoreSealedError::Randomness, "sealed_randomness_failed"),
+            (
+                CoreSealedError::InvalidArtifact,
+                false,
+                "sealed_invalid_artifact",
+            ),
+            (CoreSealedError::OpenFailed, false, "sealed_open_failed"),
+            (
+                CoreSealedError::Randomness,
+                false,
+                "sealed_randomness_failed",
+            ),
             (
                 CoreSealedError::EncryptionFailed,
+                false,
                 "sealed_encryption_failed",
             ),
         ];
-        Python::attach(|py| {
-            for (error, category) in cases {
-                let err = map_sealed_error(error);
-                let args = err.value(py).getattr("args").expect("args");
-                let first: String = args
-                    .cast::<pyo3::types::PyTuple>()
-                    .expect("tuple")
-                    .get_item(0)
-                    .expect("first")
-                    .extract()
-                    .expect("str");
-                assert_eq!(first, category);
-            }
-        });
+        for (error, is_type_error, category) in cases {
+            let (actual_type, actual_category, message) = sealed_error_category(error);
+            assert_eq!(actual_type, is_type_error, "type for {category}");
+            assert_eq!(actual_category, category);
+            assert!(!message.is_empty());
+        }
     }
 }
