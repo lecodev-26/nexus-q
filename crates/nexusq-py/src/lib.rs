@@ -227,7 +227,7 @@ use nexusq_core::crypto::hash::sha256;
 use nexusq_core::crypto::kdf::hkdf_sha256_len;
 use nexusq_core::crypto::kem::{hybrid, ml_kem_512, ml_kem_768};
 use nexusq_core::crypto::kem_1024;
-use nexusq_core::crypto::random::{OsRandomSource, RandomSource};
+use nexusq_core::crypto::random::OsRandomSource;
 
 fn invalid_argument() -> PyErr {
     argument_error("invalid_argument", "invalid argument")

@@ -3,9 +3,9 @@
   "package": "nexusq-wasm",
   "workspace_version": "4.2.0",
   "producer": {
-    "source_commit": "049837b4ff2d086c5402e920c98bf0eb77cebe3e",
-    "workflow_run_id": "51800850340",
-    "artifact_id": "17854792176"
+    "source_commit": "de39f56ebc6f96de0e9544f5a73a9efec8827973",
+    "workflow_run_id": "52303797898",
+    "artifact_id": "18053472947"
   },
   "binary_input_paths": [
     "Cargo.toml",
@@ -15,12 +15,12 @@
     "crates/nexusq-ml-kem",
     "crates/nexusq-wasm"
   ],
-  "binary_input_digest_sha256": "5b323d56acdeb5c7861325c54b41f385c6a94be1d908b72ee4e4c78e90423d09",
+  "binary_input_digest_sha256": "0838ae32198ae3640ddbb73bc570c69a4208aa02929410480dafd1e805e34f66",
   "verification_files_excluded_from_digest": [
     "scripts/wasm-provenance.py",
     "site/playground/pkg/build-info.json"
   ],
-  "cargo_lock_sha256": "9bac9ca43d664e612ffd32faa0ad176129150ff82f7b1e8bfc0c5a0cd748c8af",
+  "cargo_lock_sha256": "40d7935e75f10e9fa22c8a3bb075eca0821009c68293b00f3dfe1302ffccfae5",
   "tools": {
     "rust": "1.88.0",
     "target": "wasm32-unknown-unknown",
@@ -108,8 +108,8 @@
       "size": 21794
     },
     "nexusq_wasm_bg.wasm": {
-      "sha256": "1406c656b957f00d050ed0c3480aef1d23ce5311efa5e0c76ea36b3834ee01ac",
-      "size": 274850
+      "sha256": "049495e4292f1b4a234e5fb112a2648b894495088d9e5d52b903c98a61e7e85e",
+      "size": 276942
     },
     "nexusq_wasm_bg.wasm.d.ts": {
       "sha256": "e73570273940372ee04347a4fcc34dd0983741fcb6914e3bdf03cdb428c0b3d7",

@@ -36,7 +36,7 @@ operation on another thread. Serialize access to a handle.
 
 from enum import StrEnum
 from types import TracebackType
-from typing import Any, Final, NoReturn, Self, cast
+from typing import Any, Final, Literal, NoReturn, Self, SupportsIndex, cast
 
 import nexusq._native as _native
 
@@ -192,7 +192,7 @@ _CIPHERTEXT_LENS: Final[dict[KemAlgorithm, int]] = {
 def _require_algorithm(value: object) -> KemAlgorithm:
     if type(value) is not KemAlgorithm:
         raise InvalidArgumentError("algorithm must be a KemAlgorithm member")
-    return cast(KemAlgorithm, value)
+    return value
 
 
 def _require_bytes(value: object, name: str) -> bytes:
@@ -200,7 +200,7 @@ def _require_bytes(value: object, name: str) -> bytes:
     # are rejected so no mutable or aliased buffer crosses.
     if type(value) is not bytes:
         raise InvalidArgumentError(f"{name} must be bytes")
-    return cast(bytes, value)
+    return value
 
 
 def _require_length(
@@ -228,7 +228,7 @@ def _copy_bytes(value: bytes) -> bytes:
 def _native_bytes(value: object) -> bytes:
     if type(value) is not bytes:
         raise InternalError("internal error")
-    return _copy_bytes(cast(bytes, value))
+    return _copy_bytes(value)
 
 
 def _check_native_algorithm(inner: Any, algorithm: KemAlgorithm) -> None:
@@ -264,7 +264,7 @@ class _ImmutableHandle:
     def __reduce__(self) -> NoReturn:
         raise TypeError(_NOT_COPYABLE)
 
-    def __reduce_ex__(self, protocol: int) -> NoReturn:
+    def __reduce_ex__(self, protocol: SupportsIndex) -> NoReturn:
         raise TypeError(_NOT_COPYABLE)
 
     def __getstate__(self) -> NoReturn:
@@ -312,7 +312,7 @@ class _CloseableHandle(_ImmutableHandle):
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
         traceback: TracebackType | None,
-    ) -> bool:
+    ) -> Literal[False]:
         self.close()
         return False
 
