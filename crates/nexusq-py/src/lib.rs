@@ -286,6 +286,9 @@ impl KemAlg {
 }
 
 fn exact_bytes<'a>(obj: &'a Bound<'_, PyAny>, min: usize, max: usize) -> PyResult<&'a [u8]> {
+    if !obj.is_exact_instance_of::<PyBytes>() {
+        return Err(invalid_argument());
+    }
     let b = obj
         .cast::<PyBytes>()
         .map_err(|_| invalid_argument())?
@@ -898,6 +901,310 @@ impl PyVerifyingKey {
     }
 }
 
+// ---- Phase 3.3 (#342): Sealed v1 + symmetric AEAD handles ----
+use nexusq_core::crypto::random::RandomSource as _;
+use nexusq_core::crypto::sealed::{self, SealedError as CoreSealedError};
+
+const MAX_PLAINTEXT_LEN: usize = 16 * 1024 * 1024;
+const MAX_AAD_LEN: usize = 8192;
+
+fn sealed_error(code: &'static str, message: &'static str) -> PyErr {
+    PyValueError::new_err((code, message))
+}
+
+/// Map a core Sealed v1 error to the boundary category contract:
+/// caller-input failures (context, plaintext size, recipient key)
+/// are `invalid_argument`; the rest keep their stable core code
+/// as the category so Python can raise `SealedError` with that
+/// exact `code`. Messages are fixed and never embed input.
+/// Pure mapping (no Python objects): `(is_type_error, code,
+/// message)`. Kept separate from `PyErr` construction so the
+/// crate tests can verify every code without linking libpython
+/// (the `extension-module` feature intentionally does not link
+/// it, so a test touching Python symbols fails to link).
+fn sealed_error_category(error: CoreSealedError) -> (bool, &'static str, &'static str) {
+    match error {
+        CoreSealedError::InvalidContext
+        | CoreSealedError::PlaintextTooLarge
+        | CoreSealedError::InvalidRecipientPublicKey => {
+            (true, "invalid_argument", "invalid argument")
+        }
+        CoreSealedError::UnsupportedSuite => (
+            false,
+            "sealed_unsupported_suite",
+            "unsupported sealed suite",
+        ),
+        CoreSealedError::InvalidArtifact => {
+            (false, "sealed_invalid_artifact", "invalid sealed artifact")
+        }
+        CoreSealedError::OpenFailed => (false, "sealed_open_failed", "sealed opening failed"),
+        CoreSealedError::Randomness => (
+            false,
+            "sealed_randomness_failed",
+            "sealed randomness failed",
+        ),
+        CoreSealedError::EncryptionFailed => (
+            false,
+            "sealed_encryption_failed",
+            "sealed encryption failed",
+        ),
+        _ => (false, "sealed_open_failed", "sealed opening failed"),
+    }
+}
+
+fn map_sealed_error(error: CoreSealedError) -> PyErr {
+    let (is_type_error, code, message) = sealed_error_category(error);
+    if is_type_error {
+        argument_error(code, message)
+    } else {
+        sealed_error(code, message)
+    }
+}
+
+/// Exactly `str` (no subclass): the sealed context is public,
+/// mandatory UTF-8; core revalidates length/NUL/U+FEFF rules.
+fn exact_context<'a>(obj: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
+    if !obj.is_exact_instance_of::<PyString>() {
+        return Err(invalid_argument());
+    }
+    obj.cast::<PyString>()
+        .map_err(|_| invalid_argument())?
+        .to_str()
+        .map_err(|_| invalid_argument())
+}
+
+/// Sealed v1 seal to an X-Wing `KemPublicKey` handle (Phase 3.1).
+/// The artifact is exactly the core NQSL v1 suite 0x0001 format;
+/// no Python envelope is added and no format constant is public
+/// API. No sender authentication (documented in Python layer).
+#[pyfunction]
+fn sealed_seal<'py>(
+    py: Python<'py>,
+    recipient: &Bound<'_, PyAny>,
+    context: &Bound<'_, PyAny>,
+    plaintext: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let recipient = recipient
+        .cast::<PyKemPublicKey>()
+        .map_err(|_| invalid_argument())?;
+    let recipient = recipient.borrow();
+    if recipient.alg != KemAlg::XWing {
+        return Err(invalid_argument());
+    }
+    let context = exact_context(context)?;
+    let plaintext = exact_bytes(plaintext, 0, MAX_PLAINTEXT_LEN)?;
+    let artifact = sealed::seal(&recipient.pk, context, plaintext).map_err(map_sealed_error)?;
+    Ok(PyBytes::new(py, &artifact))
+}
+
+/// Sealed v1 open with an X-Wing `KemKeyPair` handle (Phase 3.1).
+/// Uses the `hybrid::KeyPair` already held by the handle; no seed
+/// or private material is copied to Python. Structural and
+/// unknown-suite errors keep distinct codes; every later opening
+/// failure is the generic `open_failed`.
+#[pyfunction]
+fn sealed_open<'py>(
+    py: Python<'py>,
+    recipient: &Bound<'_, PyAny>,
+    context: &Bound<'_, PyAny>,
+    artifact: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let recipient = recipient
+        .cast::<PyKemKeyPair>()
+        .map_err(|_| invalid_argument())?;
+    let recipient = recipient.borrow();
+    if recipient.alg != KemAlg::XWing {
+        return Err(invalid_argument());
+    }
+    let inner = recipient.inner.as_ref().ok_or_else(closed_error)?;
+    let KeyPairInner::XWing { pair } = inner else {
+        return Err(invalid_argument());
+    };
+    let context = exact_context(context)?;
+    let artifact = exact_bytes(artifact, 0, sealed::MAX_ARTIFACT_LEN)?;
+    let plaintext = sealed::open(pair, context, artifact).map_err(map_sealed_error)?;
+    Ok(PyBytes::new(py, &plaintext))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SymAlg {
+    Aes256Gcm,
+    ChaCha20Poly1305,
+}
+impl SymAlg {
+    fn parse(s: &str) -> PyResult<Self> {
+        match s {
+            "aes-256-gcm" => Ok(Self::Aes256Gcm),
+            "chacha20-poly1305" => Ok(Self::ChaCha20Poly1305),
+            _ => Err(invalid_argument()),
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Aes256Gcm => "aes-256-gcm",
+            Self::ChaCha20Poly1305 => "chacha20-poly1305",
+        }
+    }
+    fn alg_id(self) -> u8 {
+        match self {
+            Self::Aes256Gcm => 0x01,
+            Self::ChaCha20Poly1305 => 0x02,
+        }
+    }
+    fn core(self) -> AeadAlgorithm {
+        match self {
+            Self::Aes256Gcm => AeadAlgorithm::Aes256Gcm,
+            Self::ChaCha20Poly1305 => AeadAlgorithm::ChaCha20Poly1305,
+        }
+    }
+}
+fn sym_alg_arg(obj: &Bound<'_, PyAny>) -> PyResult<SymAlg> {
+    let s = obj
+        .cast::<PyString>()
+        .map_err(|_| invalid_argument())?
+        .to_str()
+        .map_err(|_| invalid_argument())?;
+    SymAlg::parse(s)
+}
+
+/// Internal AAD for the symmetric envelope: fixed domain, the
+/// algorithm id and the length-prefixed user AAD, so no two
+/// (algorithm, aad) pairs can collide by concatenation and this
+/// envelope can never be confused with the DerivedKey envelope.
+fn symmetric_aad(alg: SymAlg, aad: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"NEXUS-Q/Python/symmetric-aead/v1");
+    out.push(alg.alg_id());
+    out.extend_from_slice(&(aad.len() as u32).to_be_bytes());
+    out.extend_from_slice(aad);
+    out
+}
+
+/// Pure envelope seal with an explicit key/nonce, so the format
+/// is testable in Rust with a known key (format-level interop;
+/// no key ever crosses to Python or files). Production callers
+/// pass a handle-held key and a fresh random nonce.
+fn symmetric_seal_with(
+    alg: SymAlg,
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Result<Vec<u8>, ()> {
+    let ct = aead::encrypt(alg.core(), key, nonce, &symmetric_aad(alg, aad), plaintext)
+        .map_err(|_| ())?;
+    let mut out = Vec::with_capacity(2 + 12 + ct.len());
+    out.push(0x01);
+    out.push(alg.alg_id());
+    out.extend_from_slice(nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Pure envelope open; version/algorithm mismatch and every
+/// cryptographic failure collapse to the same `Err(())`.
+fn symmetric_open_with(
+    alg: SymAlg,
+    key: &[u8; 32],
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, ()> {
+    if sealed.len() < 2 + 12 + 16 || sealed[0] != 0x01 || sealed[1] != alg.alg_id() {
+        return Err(());
+    }
+    aead::decrypt(
+        alg.core(),
+        key,
+        &sealed[2..14],
+        &symmetric_aad(alg, aad),
+        &sealed[14..],
+    )
+    .map_err(|_| ())
+}
+
+/// Symmetric AEAD key handle. Envelope v1 (distinct from the
+/// DerivedKey envelope, not interchangeable):
+/// `0x01 || alg_id || nonce[12] || ciphertext || tag[16]`,
+/// nonce random in Rust and never exposed separately. Only
+/// `generate()` creates a key in this phase: no raw import, no
+/// export, no derivation from `SharedSecret`.
+#[pyclass(name = "_SymmetricKey")]
+struct PySymmetricKey {
+    alg: SymAlg,
+    inner: Option<Zeroizing<[u8; 32]>>,
+}
+#[pymethods]
+impl PySymmetricKey {
+    #[staticmethod]
+    fn generate(algorithm: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let alg = sym_alg_arg(algorithm)?;
+        let mut key = Zeroizing::new([0u8; 32]);
+        OsRandomSource::new()
+            .fill_bytes(key.as_mut_slice())
+            .map_err(|_| aead_error())?;
+        Ok(Self {
+            alg,
+            inner: Some(key),
+        })
+    }
+    #[getter]
+    fn algorithm(&self) -> &'static str {
+        self.alg.as_str()
+    }
+    #[getter]
+    fn closed(&self) -> bool {
+        self.inner.is_none()
+    }
+    #[pyo3(signature = (plaintext, aad=None))]
+    fn seal<'py>(
+        &self,
+        py: Python<'py>,
+        plaintext: &Bound<'_, PyAny>,
+        aad: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let key = self.inner.as_ref().ok_or_else(closed_error)?;
+        let pt = exact_bytes(plaintext, 0, MAX_PLAINTEXT_LEN)?;
+        let aad: &[u8] = match aad {
+            None => &[],
+            Some(o) if o.is_none() => &[],
+            Some(o) => exact_bytes(o, 0, MAX_AAD_LEN)?,
+        };
+        let nonce = aead::random_nonce(&OsRandomSource::new()).map_err(|_| aead_error())?;
+        let out = symmetric_seal_with(self.alg, key, &nonce, aad, pt).map_err(|_| aead_error())?;
+        Ok(PyBytes::new(py, &out))
+    }
+    #[pyo3(signature = (sealed, aad=None))]
+    fn open<'py>(
+        &self,
+        py: Python<'py>,
+        sealed: &Bound<'_, PyAny>,
+        aad: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let key = self.inner.as_ref().ok_or_else(closed_error)?;
+        let sealed = exact_bytes(sealed, 0, MAX_PLAINTEXT_LEN + 30)?;
+        let aad: &[u8] = match aad {
+            None => &[],
+            Some(o) if o.is_none() => &[],
+            Some(o) => exact_bytes(o, 0, MAX_AAD_LEN)?,
+        };
+        // Version and algorithm id must match this handle before
+        // any decryption; every deviation is the same generic
+        // AeadError as a wrong key/AAD or tampering.
+        let pt = symmetric_open_with(self.alg, key, aad, sealed).map_err(|_| aead_error())?;
+        Ok(PyBytes::new(py, &pt))
+    }
+    fn close(&mut self) {
+        self.inner = None;
+    }
+    fn __repr__(&self) -> String {
+        format!(
+            "<SymmetricKey algorithm={} closed={}>",
+            self.alg.as_str(),
+            self.inner.is_none()
+        )
+    }
+}
+
 /// Python module definition.
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -911,6 +1218,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDerivedKey>()?;
     m.add_class::<PySigningKeyPair>()?;
     m.add_class::<PyVerifyingKey>()?;
+    m.add_function(wrap_pyfunction!(sealed_seal, m)?)?;
+    m.add_function(wrap_pyfunction!(sealed_open, m)?)?;
+    m.add_class::<PySymmetricKey>()?;
     Ok(())
 }
 
@@ -981,5 +1291,87 @@ mod tests {
         let canary = std::str::from_utf8(CANARY).unwrap();
         assert!(!repr.contains(canary), "canary leaked in repr: {repr}");
         assert_eq!(repr, "Vault(path=\"/tmp/example.nqv\", format_version=1)");
+    }
+
+    #[test]
+    fn symmetric_envelope_format_roundtrip_and_rejection() {
+        // Format-level interop with a known key, both algorithms:
+        // exact layout, cross-algorithm/version/AAD/tamper all
+        // rejected identically. This key is Rust test data only.
+        let key = [0x42u8; 32];
+        let nonce = [0x07u8; 12];
+        for alg in [SymAlg::Aes256Gcm, SymAlg::ChaCha20Poly1305] {
+            let sealed = symmetric_seal_with(alg, &key, &nonce, b"aad", b"hello").expect("seal");
+            assert_eq!(sealed.len(), 30 + 5);
+            assert_eq!(sealed[0], 0x01);
+            assert_eq!(sealed[1], alg.alg_id());
+            assert_eq!(&sealed[2..14], &nonce);
+            assert_eq!(
+                symmetric_open_with(alg, &key, b"aad", &sealed).expect("open"),
+                b"hello"
+            );
+            let other = match alg {
+                SymAlg::Aes256Gcm => SymAlg::ChaCha20Poly1305,
+                SymAlg::ChaCha20Poly1305 => SymAlg::Aes256Gcm,
+            };
+            assert!(symmetric_open_with(other, &key, b"aad", &sealed).is_err());
+            assert!(symmetric_open_with(alg, &key, b"wrong", &sealed).is_err());
+            assert!(symmetric_open_with(alg, &[0x43u8; 32], b"aad", &sealed).is_err());
+            for index in [0, 1, 2, 14, sealed.len() - 1] {
+                let mut bad = sealed.clone();
+                bad[index] ^= 0x01;
+                assert!(
+                    symmetric_open_with(alg, &key, b"aad", &bad).is_err(),
+                    "tamper at {index} accepted"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sealed_error_mapping_keeps_stable_codes() {
+        // Pure mapping: caller-input failures are TypeError
+        // invalid_argument; the rest are ValueError with stable
+        // core codes. No Python objects here: extension-module
+        // builds do not link libpython, so touching Python
+        // symbols in a crate test breaks linking. The Python
+        // side of this contract (exception type, code, message)
+        // is covered by ci/sealed_canaries.py in the wheel.
+        let cases = [
+            (CoreSealedError::InvalidContext, true, "invalid_argument"),
+            (CoreSealedError::PlaintextTooLarge, true, "invalid_argument"),
+            (
+                CoreSealedError::InvalidRecipientPublicKey,
+                true,
+                "invalid_argument",
+            ),
+            (
+                CoreSealedError::UnsupportedSuite,
+                false,
+                "sealed_unsupported_suite",
+            ),
+            (
+                CoreSealedError::InvalidArtifact,
+                false,
+                "sealed_invalid_artifact",
+            ),
+            (CoreSealedError::OpenFailed, false, "sealed_open_failed"),
+            (
+                CoreSealedError::Randomness,
+                false,
+                "sealed_randomness_failed",
+            ),
+            (
+                CoreSealedError::EncryptionFailed,
+                false,
+                "sealed_encryption_failed",
+            ),
+        ];
+        for (error, is_type_error, category) in cases {
+            let (actual_type, actual_category, message) = sealed_error_category(error);
+            assert_eq!(actual_type, is_type_error, "type for {category}");
+            assert_eq!(actual_category, category);
+            assert!(!message.is_empty());
+        }
     }
 }

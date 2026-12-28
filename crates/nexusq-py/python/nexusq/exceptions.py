@@ -79,6 +79,41 @@ class SignatureVerificationError(NexusQError, ValueError):
     _code: ClassVar[str] = "signature_verification_failed"
 
 
+class SealedError(NexusQError, ValueError):
+    """A Sealed v1 operation failed in the Rust core.
+
+    ``code`` is the stable core code for this failure:
+    ``unsupported_suite``, ``invalid_artifact``, ``open_failed``,
+    ``randomness_failed`` or ``encryption_failed``. Structural
+    and unknown-suite rejections keep their own codes; after
+    structural validation, wrong context, wrong recipient and
+    cryptographic tampering are deliberately indistinguishable
+    as ``open_failed``. The message is fixed and sanitized.
+    """
+
+    _code: ClassVar[str] = "sealed_error"
+    _CODES: ClassVar[frozenset[str]] = frozenset(
+        {
+            "unsupported_suite",
+            "invalid_artifact",
+            "open_failed",
+            "randomness_failed",
+            "encryption_failed",
+        }
+    )
+
+    def __init__(self, message: str, code: str = "open_failed") -> None:
+        if code not in self._CODES:
+            raise ValueError("unknown sealed error code")
+        super().__init__(message)
+        self._sealed_code = code
+
+    @property
+    def code(self) -> str:
+        """Stable machine-readable core code for this failure."""
+        return self._sealed_code
+
+
 class VaultError(NexusQError, ValueError):
     """A vault operation failed in the Rust core."""
 
@@ -103,6 +138,7 @@ __all__ = [
     "AeadError",
     "SignatureError",
     "SignatureVerificationError",
+    "SealedError",
     "VaultError",
     "InternalError",
 ]
