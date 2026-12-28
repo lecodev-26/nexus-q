@@ -35,7 +35,8 @@ fn aad() -> Vec<u8> {
 fn seal(secret: &[u8]) -> Vec<u8> {
     let key = derive(secret);
     let nonce = aead::random_nonce(&OsRandomSource::new()).expect("nonce");
-    let ct = aead::encrypt(Algorithm::ChaCha20Poly1305, &key, &nonce, &aad(), PLAINTEXT).expect("seal");
+    let ct =
+        aead::encrypt(Algorithm::ChaCha20Poly1305, &key, &nonce, &aad(), PLAINTEXT).expect("seal");
     let mut out = vec![0x01];
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&ct);
@@ -44,22 +45,41 @@ fn seal(secret: &[u8]) -> Vec<u8> {
 fn open(secret: &[u8], sealed: &[u8]) {
     assert!(sealed.len() >= 29 && sealed[0] == 0x01, "bad sealed");
     let key = derive(secret);
-    let pt = aead::decrypt(Algorithm::ChaCha20Poly1305, &key, &sealed[1..13], &aad(), &sealed[13..]).expect("open");
+    let pt = aead::decrypt(
+        Algorithm::ChaCha20Poly1305,
+        &key,
+        &sealed[1..13],
+        &aad(),
+        &sealed[13..],
+    )
+    .expect("open");
     assert_eq!(pt, PLAINTEXT);
 }
 
 // Fixture keypairs from fixed seeds (Rust-only test data).
-enum Fixture { Seed512(Zeroizing<Vec<u8>>, Vec<u8>), Pair768(ml_kem::DecapsulationKey768, Vec<u8>), XWing(hybrid::KeyPair), Hybrid(kem_1024::KeyPair) }
+enum Fixture {
+    Seed512(Zeroizing<Vec<u8>>, Vec<u8>),
+    Pair768(ml_kem::DecapsulationKey768, Vec<u8>),
+    XWing(hybrid::KeyPair),
+    Hybrid(kem_1024::KeyPair),
+}
 fn fixture(alg: &str) -> Fixture {
     match alg {
-        "ml-kem-512" => { let seed = Zeroizing::new(vec![0x11u8; 64]); let pk = ml_kem_512::public_key_from_secret_seed(&seed).expect("pk"); Fixture::Seed512(seed, pk) }
+        "ml-kem-512" => {
+            let seed = Zeroizing::new(vec![0x11u8; 64]);
+            let pk = ml_kem_512::public_key_from_secret_seed(&seed).expect("pk");
+            Fixture::Seed512(seed, pk)
+        }
         "ml-kem-768" => {
             use ml_kem::FromSeed as _;
-            let (secret, public) = ml_kem::MlKem768::from_seed(&ml_kem::array::Array::from([0x22u8; 64]));
+            let (secret, public) =
+                ml_kem::MlKem768::from_seed(&ml_kem::array::Array::from([0x22u8; 64]));
             Fixture::Pair768(secret, ml_kem_768::public_key_bytes(&public))
         }
         "x-wing" => Fixture::XWing(hybrid::from_secret_key_bytes(&[0x33u8; 32]).expect("xwing")),
-        "hybrid-ml-kem-1024-x25519" => Fixture::Hybrid(kem_1024::from_secret_key_bytes(&[0x44u8; 96]).expect("hybrid")),
+        "hybrid-ml-kem-1024-x25519" => {
+            Fixture::Hybrid(kem_1024::from_secret_key_bytes(&[0x44u8; 96]).expect("hybrid"))
+        }
         _ => panic!("unknown algorithm"),
     }
 }
@@ -81,7 +101,10 @@ fn fixture_decapsulate(alg: &str, ct: &[u8]) -> Zeroizing<[u8; 32]> {
 fn encapsulate(alg: &str, pk: &[u8]) -> (Vec<u8>, Zeroizing<[u8; 32]>) {
     match alg {
         "ml-kem-512" => ml_kem_512::encapsulate(pk).expect("encap"),
-        "ml-kem-768" => { let k = ml_kem_768::public_key_from_bytes(pk).expect("pk"); ml_kem_768::encapsulate(&k) }
+        "ml-kem-768" => {
+            let k = ml_kem_768::public_key_from_bytes(pk).expect("pk");
+            ml_kem_768::encapsulate(&k)
+        }
         "x-wing" => hybrid::encapsulate(pk).expect("encap"),
         "hybrid-ml-kem-1024-x25519" => kem_1024::encapsulate(pk).expect("encap"),
         _ => panic!("unknown algorithm"),

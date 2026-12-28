@@ -239,12 +239,20 @@ mod tests {
         assert_ne!(a, b);
     }
 
-
     #[test]
     fn hkdf_len_rfc5869_test_case_2() {
-        let ikm: Vec<u8> = (0u8..80).collect();
-        let salt: Vec<u8> = (0x60u8..0xb0).collect();
-        let info: Vec<u8> = (0xb0u8..0x100u16).map(|b| b as u8).collect();
+        // RFC 5869 Appendix A.2 (SHA-256, L = 82, multi-block expand).
+        let ikm: Vec<u8> = (0x00u16..0x50).map(|b| b as u8).collect();
+        let salt: Vec<u8> = (0x60u16..0xb0).map(|b| b as u8).collect();
+        let info: Vec<u8> = (0xb0u16..0x100).map(|b| b as u8).collect();
+        let expected = hex::decode(
+            "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c5\
+             9045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71\
+             cc30c58179ec3e87c14c01d5c1f3434f1d87",
+        )
+        .unwrap();
+        let okm = hkdf_sha256_len(&ikm, Some(&salt), &info, 82).unwrap();
+        assert_eq!(okm.as_slice(), expected.as_slice());
     }
 
     #[test]
@@ -252,8 +260,14 @@ mod tests {
         let a = hkdf_sha256(b"ikm", Some(b"salt"), b"info").unwrap();
         let b = hkdf_sha256_len(b"ikm", Some(b"salt"), b"info", 32).unwrap();
         assert_eq!(a.as_slice(), b.as_slice());
-        assert!(matches!(hkdf_sha256_len(b"ikm", None, b"i", 0), Err(KdfError::ZeroLength)));
-        assert!(matches!(hkdf_sha256_len(b"ikm", None, b"i", 255 * 32 + 1), Err(KdfError::HkdfExpand)));
+        assert!(matches!(
+            hkdf_sha256_len(b"ikm", None, b"i", 0),
+            Err(KdfError::ZeroLength)
+        ));
+        assert!(matches!(
+            hkdf_sha256_len(b"ikm", None, b"i", 255 * 32 + 1),
+            Err(KdfError::HkdfExpand)
+        ));
     }
 
     #[test]
@@ -319,7 +333,6 @@ mod tests {
         .unwrap();
         assert_ne!(default, stronger);
     }
-
 
     #[test]
     fn argon2id_rejects_short_salt() {

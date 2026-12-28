@@ -272,9 +272,8 @@ pub fn try_generate() -> Result<KeyPair, KemError> {
 /// [`KeyPair::secret_key_bytes`]. Secret material: callers must not
 /// log or expose `bytes`.
 pub fn from_secret_key_bytes(bytes: &[u8]) -> Result<KeyPair, KemError> {
-    let seed_material = Zeroizing::new(
-        <[u8; 96]>::try_from(bytes).map_err(|_| KemError::InvalidSecretKey)?,
-    );
+    let seed_material =
+        Zeroizing::new(<[u8; 96]>::try_from(bytes).map_err(|_| KemError::InvalidSecretKey)?);
     let mut seed = Zeroizing::new([0u8; 64]);
     seed.copy_from_slice(&seed_material[..64]);
     let x_seed = Zeroizing::new(

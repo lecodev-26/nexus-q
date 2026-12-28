@@ -141,9 +141,7 @@ for algorithm in KemAlgorithm:
         assert isinstance(key_pair, KemKeyPair)
         assert key_pair.algorithm is algorithm
         assert key_pair.closed is False
-        expected_repr = (
-            f"<KemKeyPair algorithm={algorithm.value} closed=False>"
-        )
+        expected_repr = f"<KemKeyPair algorithm={algorithm.value} closed=False>"
         assert repr(key_pair) == expected_repr, repr(key_pair)
         assert str(key_pair) == expected_repr
 
@@ -325,9 +323,7 @@ with KemKeyPair.generate(KemAlgorithm.ML_KEM_768) as key_pair:
         expect_invalid(KemPublicKey, KemAlgorithm.ML_KEM_768, bad_key)
     # A key for one algorithm is the wrong length for another.
     expect_invalid(KemPublicKey, KemAlgorithm.ML_KEM_512, public_key)
-    expect_invalid(
-        KemPublicKey, KemAlgorithm.HYBRID_ML_KEM_1024_X25519, public_key
-    )
+    expect_invalid(KemPublicKey, KemAlgorithm.HYBRID_ML_KEM_1024_X25519, public_key)
 
     public = KemPublicKey(KemAlgorithm.ML_KEM_768, public_key)
     ciphertext, secret = public.encapsulate()

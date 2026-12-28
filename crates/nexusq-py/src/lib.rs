@@ -15,7 +15,7 @@
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes, PyString};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyString};
 use zeroize::{Zeroize, Zeroizing};
 
 /// Sanitized message for a password argument of the wrong type.
@@ -229,13 +229,26 @@ use nexusq_core::crypto::kem::{hybrid, ml_kem_512, ml_kem_768};
 use nexusq_core::crypto::kem_1024;
 use nexusq_core::crypto::random::{OsRandomSource, RandomSource};
 
-fn invalid_argument() -> PyErr { argument_error("invalid_argument", "invalid argument") }
-fn closed_error() -> PyErr { PyValueError::new_err(("closed", "handle is closed")) }
-fn kem_error() -> PyErr { PyValueError::new_err(("kem_error", "KEM operation failed")) }
-fn aead_error() -> PyErr { PyValueError::new_err(("aead_error", "AEAD operation failed")) }
+fn invalid_argument() -> PyErr {
+    argument_error("invalid_argument", "invalid argument")
+}
+fn closed_error() -> PyErr {
+    PyValueError::new_err(("closed", "handle is closed"))
+}
+fn kem_error() -> PyErr {
+    PyValueError::new_err(("kem_error", "KEM operation failed"))
+}
+fn aead_error() -> PyErr {
+    PyValueError::new_err(("aead_error", "AEAD operation failed"))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum KemAlg { MlKem512, MlKem768, XWing, Hybrid1024 }
+enum KemAlg {
+    MlKem512,
+    MlKem768,
+    XWing,
+    Hybrid1024,
+}
 impl KemAlg {
     fn parse(s: &str) -> PyResult<Self> {
         match s {
@@ -247,19 +260,47 @@ impl KemAlg {
         }
     }
     fn as_str(self) -> &'static str {
-        match self { Self::MlKem512 => "ml-kem-512", Self::MlKem768 => "ml-kem-768", Self::XWing => "x-wing", Self::Hybrid1024 => "hybrid-ml-kem-1024-x25519" }
+        match self {
+            Self::MlKem512 => "ml-kem-512",
+            Self::MlKem768 => "ml-kem-768",
+            Self::XWing => "x-wing",
+            Self::Hybrid1024 => "hybrid-ml-kem-1024-x25519",
+        }
     }
-    fn pk_len(self) -> usize { match self { Self::MlKem512 => ml_kem_512::PUBLIC_KEY_LEN, Self::MlKem768 => ml_kem_768::PUBLIC_KEY_LEN, Self::XWing => hybrid::PUBLIC_KEY_LEN, Self::Hybrid1024 => kem_1024::PUBLIC_KEY_LEN } }
-    fn ct_len(self) -> usize { match self { Self::MlKem512 => ml_kem_512::CIPHERTEXT_LEN, Self::MlKem768 => ml_kem_768::CIPHERTEXT_LEN, Self::XWing => hybrid::CIPHERTEXT_LEN, Self::Hybrid1024 => kem_1024::CIPHERTEXT_LEN } }
+    fn pk_len(self) -> usize {
+        match self {
+            Self::MlKem512 => ml_kem_512::PUBLIC_KEY_LEN,
+            Self::MlKem768 => ml_kem_768::PUBLIC_KEY_LEN,
+            Self::XWing => hybrid::PUBLIC_KEY_LEN,
+            Self::Hybrid1024 => kem_1024::PUBLIC_KEY_LEN,
+        }
+    }
+    fn ct_len(self) -> usize {
+        match self {
+            Self::MlKem512 => ml_kem_512::CIPHERTEXT_LEN,
+            Self::MlKem768 => ml_kem_768::CIPHERTEXT_LEN,
+            Self::XWing => hybrid::CIPHERTEXT_LEN,
+            Self::Hybrid1024 => kem_1024::CIPHERTEXT_LEN,
+        }
+    }
 }
 
 fn exact_bytes<'a>(obj: &'a Bound<'_, PyAny>, min: usize, max: usize) -> PyResult<&'a [u8]> {
-    let b = obj.cast::<PyBytes>().map_err(|_| invalid_argument())?.as_bytes();
-    if b.len() < min || b.len() > max { return Err(invalid_argument()); }
+    let b = obj
+        .cast::<PyBytes>()
+        .map_err(|_| invalid_argument())?
+        .as_bytes();
+    if b.len() < min || b.len() > max {
+        return Err(invalid_argument());
+    }
     Ok(b)
 }
 fn alg_arg(obj: &Bound<'_, PyAny>) -> PyResult<KemAlg> {
-    let s = obj.cast::<PyString>().map_err(|_| invalid_argument())?.to_str().map_err(|_| invalid_argument())?;
+    let s = obj
+        .cast::<PyString>()
+        .map_err(|_| invalid_argument())?
+        .to_str()
+        .map_err(|_| invalid_argument())?;
     KemAlg::parse(s)
 }
 
@@ -269,11 +310,15 @@ fn alg_arg(obj: &Bound<'_, PyAny>) -> PyResult<KemAlg> {
 /// X25519 component is length-checked only (low-order rejection, if
 /// any, happens at encapsulation in core).
 fn validate_pk(alg: KemAlg, pk: &[u8]) -> PyResult<()> {
-    if pk.len() != alg.pk_len() { return Err(invalid_argument()); }
+    if pk.len() != alg.pk_len() {
+        return Err(invalid_argument());
+    }
     let ok = match alg {
         KemAlg::MlKem512 => ml_kem_512::validate_public_key(pk).is_ok(),
         KemAlg::MlKem768 => ml_kem_768::public_key_from_bytes(pk).is_ok(),
-        KemAlg::XWing => ml_kem_768::public_key_from_bytes(&pk[..ml_kem_768::PUBLIC_KEY_LEN]).is_ok(),
+        KemAlg::XWing => {
+            ml_kem_768::public_key_from_bytes(&pk[..ml_kem_768::PUBLIC_KEY_LEN]).is_ok()
+        }
         KemAlg::Hybrid1024 => kem_1024::PreparedPublicKey::from_bytes(pk).is_ok(),
     };
     if ok { Ok(()) } else { Err(invalid_argument()) }
@@ -292,10 +337,20 @@ fn encapsulate_raw(alg: KemAlg, pk: &[u8]) -> PyResult<(Vec<u8>, Zeroizing<[u8; 
 }
 
 enum KeyPairInner {
-    MlKem512 { seed: Zeroizing<Vec<u8>>, pk: Vec<u8> },
-    MlKem768 { secret: ml_kem::DecapsulationKey768, pk: Vec<u8> },
-    XWing { pair: hybrid::KeyPair },
-    Hybrid1024 { pair: kem_1024::KeyPair },
+    MlKem512 {
+        seed: Zeroizing<Vec<u8>>,
+        pk: Vec<u8>,
+    },
+    MlKem768 {
+        secret: ml_kem::DecapsulationKey768,
+        pk: Vec<u8>,
+    },
+    XWing {
+        pair: hybrid::KeyPair,
+    },
+    Hybrid1024 {
+        pair: kem_1024::KeyPair,
+    },
 }
 impl KeyPairInner {
     fn pk(&self) -> Vec<u8> {
@@ -307,8 +362,12 @@ impl KeyPairInner {
     }
     fn decapsulate(&self, ct: &[u8]) -> PyResult<Zeroizing<[u8; 32]>> {
         match self {
-            Self::MlKem512 { seed, .. } => ml_kem_512::decapsulate(seed, ct).map_err(|_| kem_error()),
-            Self::MlKem768 { secret, .. } => ml_kem_768::decapsulate(secret, ct).map_err(|_| kem_error()),
+            Self::MlKem512 { seed, .. } => {
+                ml_kem_512::decapsulate(seed, ct).map_err(|_| kem_error())
+            }
+            Self::MlKem768 { secret, .. } => {
+                ml_kem_768::decapsulate(secret, ct).map_err(|_| kem_error())
+            }
             Self::XWing { pair } => hybrid::decapsulate(pair, ct).map_err(|_| kem_error()),
             Self::Hybrid1024 { pair } => kem_1024::decapsulate(pair, ct).map_err(|_| kem_error()),
         }
@@ -316,22 +375,47 @@ impl KeyPairInner {
 }
 
 #[pyclass(name = "_KemKeyPair")]
-struct PyKemKeyPair { alg: KemAlg, inner: Option<KeyPairInner> }
+struct PyKemKeyPair {
+    alg: KemAlg,
+    inner: Option<KeyPairInner>,
+}
 #[pymethods]
 impl PyKemKeyPair {
     #[staticmethod]
     fn generate(algorithm: &Bound<'_, PyAny>) -> PyResult<Self> {
         let alg = alg_arg(algorithm)?;
         let inner = match alg {
-            KemAlg::MlKem512 => { let (seed, pk) = ml_kem_512::try_generate().map_err(|_| kem_error())?; KeyPairInner::MlKem512 { seed, pk } }
-            KemAlg::MlKem768 => { let (secret, public) = ml_kem_768::try_generate().map_err(|_| kem_error())?; KeyPairInner::MlKem768 { secret, pk: ml_kem_768::public_key_bytes(&public) } }
-            KemAlg::XWing => KeyPairInner::XWing { pair: hybrid::try_generate().map_err(|_| kem_error())? },
-            KemAlg::Hybrid1024 => KeyPairInner::Hybrid1024 { pair: kem_1024::try_generate().map_err(|_| kem_error())? },
+            KemAlg::MlKem512 => {
+                let (seed, pk) = ml_kem_512::try_generate().map_err(|_| kem_error())?;
+                KeyPairInner::MlKem512 { seed, pk }
+            }
+            KemAlg::MlKem768 => {
+                let (secret, public) = ml_kem_768::try_generate().map_err(|_| kem_error())?;
+                KeyPairInner::MlKem768 {
+                    secret,
+                    pk: ml_kem_768::public_key_bytes(&public),
+                }
+            }
+            KemAlg::XWing => KeyPairInner::XWing {
+                pair: hybrid::try_generate().map_err(|_| kem_error())?,
+            },
+            KemAlg::Hybrid1024 => KeyPairInner::Hybrid1024 {
+                pair: kem_1024::try_generate().map_err(|_| kem_error())?,
+            },
         };
-        Ok(Self { alg, inner: Some(inner) })
+        Ok(Self {
+            alg,
+            inner: Some(inner),
+        })
     }
-    #[getter] fn algorithm(&self) -> &'static str { self.alg.as_str() }
-    #[getter] fn closed(&self) -> bool { self.inner.is_none() }
+    #[getter]
+    fn algorithm(&self) -> &'static str {
+        self.alg.as_str()
+    }
+    #[getter]
+    fn closed(&self) -> bool {
+        self.inner.is_none()
+    }
     #[getter]
     fn public_key<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let inner = self.inner.as_ref().ok_or_else(closed_error)?;
@@ -340,14 +424,27 @@ impl PyKemKeyPair {
     fn decapsulate(&self, ciphertext: &Bound<'_, PyAny>) -> PyResult<PySharedSecret> {
         let inner = self.inner.as_ref().ok_or_else(closed_error)?;
         let ct = exact_bytes(ciphertext, self.alg.ct_len(), self.alg.ct_len())?;
-        Ok(PySharedSecret { inner: Some(inner.decapsulate(ct)?) })
+        Ok(PySharedSecret {
+            inner: Some(inner.decapsulate(ct)?),
+        })
     }
-    fn close(&mut self) { self.inner = None; }
-    fn __repr__(&self) -> String { format!("<KemKeyPair algorithm={} closed={}>", self.alg.as_str(), self.inner.is_none()) }
+    fn close(&mut self) {
+        self.inner = None;
+    }
+    fn __repr__(&self) -> String {
+        format!(
+            "<KemKeyPair algorithm={} closed={}>",
+            self.alg.as_str(),
+            self.inner.is_none()
+        )
+    }
 }
 
 #[pyclass(name = "_KemPublicKey")]
-struct PyKemPublicKey { alg: KemAlg, pk: Vec<u8> }
+struct PyKemPublicKey {
+    alg: KemAlg,
+    pk: Vec<u8>,
+}
 #[pymethods]
 impl PyKemPublicKey {
     #[new]
@@ -357,8 +454,13 @@ impl PyKemPublicKey {
         validate_pk(alg, &pk)?;
         Ok(Self { alg, pk })
     }
-    #[getter] fn algorithm(&self) -> &'static str { self.alg.as_str() }
-    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> { PyBytes::new(py, &self.pk) }
+    #[getter]
+    fn algorithm(&self) -> &'static str {
+        self.alg.as_str()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.pk)
+    }
     fn encapsulate<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyBytes>, PySharedSecret)> {
         let (ct, ss) = encapsulate_raw(self.alg, &self.pk)?;
         Ok((PyBytes::new(py, &ct), PySharedSecret { inner: Some(ss) }))
@@ -372,21 +474,44 @@ impl PyKemPublicKey {
         data.extend_from_slice(&self.pk);
         PyBytes::new(py, &sha256(&data))
     }
-    fn __repr__(&self) -> String { format!("<KemPublicKey algorithm={}>", self.alg.as_str()) }
+    fn __repr__(&self) -> String {
+        format!("<KemPublicKey algorithm={}>", self.alg.as_str())
+    }
 }
 
 #[pyclass(name = "_SharedSecret")]
-struct PySharedSecret { inner: Option<Zeroizing<[u8; 32]>> }
+struct PySharedSecret {
+    inner: Option<Zeroizing<[u8; 32]>>,
+}
 #[pymethods]
 impl PySharedSecret {
-    #[getter] fn closed(&self) -> bool { self.inner.is_none() }
-    #[pyo3(signature = (context, info=None, length=32))]
-    fn derive_key(&self, context: &Bound<'_, PyAny>, info: Option<&Bound<'_, PyAny>>, length: &Bound<'_, PyAny>) -> PyResult<PyDerivedKey> {
+    #[getter]
+    fn closed(&self) -> bool {
+        self.inner.is_none()
+    }
+    #[pyo3(signature = (context, info=None, length=None))]
+    fn derive_key(
+        &self,
+        context: &Bound<'_, PyAny>,
+        info: Option<&Bound<'_, PyAny>>,
+        length: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<PyDerivedKey> {
         let secret = self.inner.as_ref().ok_or_else(closed_error)?;
         let context = exact_bytes(context, 1, 1024)?;
-        let info: &[u8] = match info { None => &[], Some(o) if o.is_none() => &[], Some(o) => exact_bytes(o, 0, 1024)? };
-        let length: usize = length.extract().map_err(|_| invalid_argument())?;
-        if !(16..=64).contains(&length) { return Err(invalid_argument()); }
+        let info: &[u8] = match info {
+            None => &[],
+            Some(o) if o.is_none() => &[],
+            Some(o) => exact_bytes(o, 0, 1024)?,
+        };
+        let length: usize = match length {
+            None => 32,
+            Some(o) if o.is_none() => 32,
+            Some(o) if o.is_instance_of::<PyBool>() => return Err(invalid_argument()),
+            Some(o) => o.extract().map_err(|_| invalid_argument())?,
+        };
+        if !(16..=64).contains(&length) {
+            return Err(invalid_argument());
+        }
         let mut salt_input = Vec::new();
         salt_input.extend_from_slice(b"NEXUS-Q/Python/derive-key/v1");
         salt_input.extend_from_slice(&(context.len() as u32).to_be_bytes());
@@ -396,11 +521,18 @@ impl PySharedSecret {
         info_hkdf.extend_from_slice(b"NEXUS-Q/Python/derived-key/v1");
         info_hkdf.extend_from_slice(&(info.len() as u32).to_be_bytes());
         info_hkdf.extend_from_slice(info);
-        let derived = hkdf_sha256_len(secret.as_slice(), Some(&salt), &info_hkdf, length).map_err(|_| kem_error())?;
-        Ok(PyDerivedKey { inner: Some(derived) })
+        let derived = hkdf_sha256_len(secret.as_slice(), Some(&salt), &info_hkdf, length)
+            .map_err(|_| kem_error())?;
+        Ok(PyDerivedKey {
+            inner: Some(derived),
+        })
     }
-    fn close(&mut self) { self.inner = None; }
-    fn __repr__(&self) -> String { format!("<SharedSecret closed={}>", self.inner.is_none()) }
+    fn close(&mut self) {
+        self.inner = None;
+    }
+    fn __repr__(&self) -> String {
+        format!("<SharedSecret closed={}>", self.inner.is_none())
+    }
 }
 
 fn aead_aad(aad: &[u8]) -> Vec<u8> {
@@ -413,36 +545,92 @@ fn aead_aad(aad: &[u8]) -> Vec<u8> {
 }
 
 #[pyclass(name = "_DerivedKey")]
-struct PyDerivedKey { inner: Option<Zeroizing<Vec<u8>>> }
+struct PyDerivedKey {
+    inner: Option<Zeroizing<Vec<u8>>>,
+}
 #[pymethods]
 impl PyDerivedKey {
-    #[getter] fn closed(&self) -> bool { self.inner.is_none() }
-    #[getter] fn length(&self) -> PyResult<usize> { self.inner.as_ref().map(|k| k.len()).ok_or_else(closed_error) }
+    #[getter]
+    fn closed(&self) -> bool {
+        self.inner.is_none()
+    }
+    #[getter]
+    fn length(&self) -> PyResult<usize> {
+        self.inner
+            .as_ref()
+            .map(|k| k.len())
+            .ok_or_else(closed_error)
+    }
     #[pyo3(signature = (plaintext, aad=None))]
-    fn seal<'py>(&self, py: Python<'py>, plaintext: &Bound<'_, PyAny>, aad: Option<&Bound<'_, PyAny>>) -> PyResult<Bound<'py, PyBytes>> {
+    fn seal<'py>(
+        &self,
+        py: Python<'py>,
+        plaintext: &Bound<'_, PyAny>,
+        aad: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
         let key = self.inner.as_ref().ok_or_else(closed_error)?;
-        if key.len() != 32 { return Err(invalid_argument()); }
+        if key.len() != 32 {
+            return Err(invalid_argument());
+        }
         let pt = exact_bytes(plaintext, 0, 16 * 1024 * 1024)?;
-        let aad: &[u8] = match aad { None => &[], Some(o) if o.is_none() => &[], Some(o) => exact_bytes(o, 0, 8192)? };
+        let aad: &[u8] = match aad {
+            None => &[],
+            Some(o) if o.is_none() => &[],
+            Some(o) => exact_bytes(o, 0, 8192)?,
+        };
         let nonce = aead::random_nonce(&OsRandomSource::new()).map_err(|_| aead_error())?;
-        let ct = aead::encrypt(AeadAlgorithm::ChaCha20Poly1305, key, &nonce, &aead_aad(aad), pt).map_err(|_| aead_error())?;
+        let ct = aead::encrypt(
+            AeadAlgorithm::ChaCha20Poly1305,
+            key,
+            &nonce,
+            &aead_aad(aad),
+            pt,
+        )
+        .map_err(|_| aead_error())?;
         let mut out = Vec::with_capacity(1 + 12 + ct.len());
-        out.push(0x01); out.extend_from_slice(&nonce); out.extend_from_slice(&ct);
+        out.push(0x01);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&ct);
         Ok(PyBytes::new(py, &out))
     }
     #[pyo3(signature = (sealed, aad=None))]
-    fn open<'py>(&self, py: Python<'py>, sealed: &Bound<'_, PyAny>, aad: Option<&Bound<'_, PyAny>>) -> PyResult<Bound<'py, PyBytes>> {
+    fn open<'py>(
+        &self,
+        py: Python<'py>,
+        sealed: &Bound<'_, PyAny>,
+        aad: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
         let key = self.inner.as_ref().ok_or_else(closed_error)?;
-        if key.len() != 32 { return Err(invalid_argument()); }
+        if key.len() != 32 {
+            return Err(invalid_argument());
+        }
         let sealed = exact_bytes(sealed, 0, 16 * 1024 * 1024 + 29)?;
-        let aad: &[u8] = match aad { None => &[], Some(o) if o.is_none() => &[], Some(o) => exact_bytes(o, 0, 8192)? };
-        if sealed.len() < 1 + 12 + 16 || sealed[0] != 0x01 { return Err(aead_error()); }
-        let pt = aead::decrypt(AeadAlgorithm::ChaCha20Poly1305, key, &sealed[1..13], &aead_aad(aad), &sealed[13..]).map_err(|_| aead_error())?;
+        let aad: &[u8] = match aad {
+            None => &[],
+            Some(o) if o.is_none() => &[],
+            Some(o) => exact_bytes(o, 0, 8192)?,
+        };
+        if sealed.len() < 1 + 12 + 16 || sealed[0] != 0x01 {
+            return Err(aead_error());
+        }
+        let pt = aead::decrypt(
+            AeadAlgorithm::ChaCha20Poly1305,
+            key,
+            &sealed[1..13],
+            &aead_aad(aad),
+            &sealed[13..],
+        )
+        .map_err(|_| aead_error())?;
         Ok(PyBytes::new(py, &pt))
     }
-    fn close(&mut self) { self.inner = None; }
+    fn close(&mut self) {
+        self.inner = None;
+    }
     fn __repr__(&self) -> String {
-        match &self.inner { Some(k) => format!("<DerivedKey length={} closed=False>", k.len()), None => "<DerivedKey closed=True>".to_string() }
+        match &self.inner {
+            Some(k) => format!("<DerivedKey length={} closed=False>", k.len()),
+            None => "<DerivedKey closed=True>".to_string(),
+        }
     }
 }
 

@@ -403,10 +403,7 @@ class KemKeyPair(_CloseableHandle):
         return SharedSecret(_HANDLE_TOKEN, inner)
 
     def __repr__(self) -> str:
-        return (
-            f"<KemKeyPair algorithm={self._algorithm.value} "
-            f"closed={self.closed}>"
-        )
+        return f"<KemKeyPair algorithm={self._algorithm.value} closed={self.closed}>"
 
 
 class KemPublicKey(_ImmutableHandle):
