@@ -668,7 +668,6 @@ class DerivedKey(_CloseableHandle):
         return f"<DerivedKey length={self._length} closed={self.closed}>"
 
 
-
 class SignatureAlgorithm(StrEnum):
     """Signature algorithms exposed to Python."""
 
@@ -697,9 +696,7 @@ _SIGNATURE_LENS: Final[dict[SignatureAlgorithm, int]] = {
 
 def _require_signature_algorithm(value: object) -> SignatureAlgorithm:
     if type(value) is not SignatureAlgorithm:
-        raise InvalidArgumentError(
-            "algorithm must be a SignatureAlgorithm member"
-        )
+        raise InvalidArgumentError("algorithm must be a SignatureAlgorithm member")
     return value
 
 
@@ -788,8 +785,7 @@ class SigningKeyPair(_CloseableHandle):
 
     def __repr__(self) -> str:
         return (
-            f"<SigningKeyPair algorithm={self._algorithm.value} "
-            f"closed={self.closed}>"
+            f"<SigningKeyPair algorithm={self._algorithm.value} closed={self.closed}>"
         )
 
 
@@ -812,17 +808,13 @@ class VerifyingKey(_ImmutableHandle):
     _algorithm: SignatureAlgorithm
     _inner: Any
 
-    def __init__(
-        self, algorithm: SignatureAlgorithm, public_key: bytes
-    ) -> None:
+    def __init__(self, algorithm: SignatureAlgorithm, public_key: bytes) -> None:
         checked_algorithm = _require_signature_algorithm(algorithm)
         checked_key = _require_bytes(public_key, "public_key")
         expected = _SIGNING_PUBLIC_KEY_LENS[checked_algorithm]
         _require_length(checked_key, "public_key", expected, expected)
         try:
-            inner = _native._VerifyingKey(
-                checked_algorithm.value, checked_key
-            )
+            inner = _native._VerifyingKey(checked_algorithm.value, checked_key)
         except Exception as exc:
             raise _translate_native_error(
                 exc,
@@ -867,8 +859,8 @@ class VerifyingKey(_ImmutableHandle):
         :class:`SignatureVerificationError`; internal backend
         failure raises :class:`SignatureError`.
         """
-        checked_message, checked_signature = (
-            self._checked_message_signature(message, signature)
+        checked_message, checked_signature = self._checked_message_signature(
+            message, signature
         )
         try:
             self._inner.verify(checked_message, checked_signature)

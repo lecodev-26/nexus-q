@@ -170,9 +170,7 @@ def main():
     # fingerprints are domain-separated by algorithm.
     with SigningKeyPair.generate(SignatureAlgorithm.ED25519) as pair:
         signature = pair.sign(MESSAGE)
-        slh_key = VerifyingKey(
-            SignatureAlgorithm.SLH_DSA_SHAKE_128F, pair.public_key
-        )
+        slh_key = VerifyingKey(SignatureAlgorithm.SLH_DSA_SHAKE_128F, pair.public_key)
         ed_key = VerifyingKey(SignatureAlgorithm.ED25519, pair.public_key)
         assert slh_key.fingerprint() != ed_key.fingerprint()
         expect_invalid(slh_key.verify, MESSAGE, signature)

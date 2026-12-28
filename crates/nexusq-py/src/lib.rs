@@ -769,7 +769,7 @@ enum SigningInner {
     MlDsa65(MlDsa65KeyPair),
     MlDsa87(MlDsa87KeyPair),
     SlhDsaShake128f(SlhDsaShake128fKeyPair),
-    Ed25519(sign::KeyPair),
+    Ed25519(Box<sign::KeyPair>),
 }
 impl SigningInner {
     fn public_key(&self) -> Vec<u8> {
@@ -815,9 +815,9 @@ impl PySigningKeyPair {
             SigAlg::SlhDsaShake128f => SigningInner::SlhDsaShake128f(
                 SlhDsaShake128fKeyPair::try_generate().map_err(|_| signature_error())?,
             ),
-            SigAlg::Ed25519 => {
-                SigningInner::Ed25519(sign::try_generate().map_err(|_| signature_error())?)
-            }
+            SigAlg::Ed25519 => SigningInner::Ed25519(Box::new(
+                sign::try_generate().map_err(|_| signature_error())?,
+            )),
         };
         Ok(Self {
             alg,

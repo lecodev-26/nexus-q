@@ -16,7 +16,7 @@ enum Fixture {
     MlDsa65(MlDsa65KeyPair),
     MlDsa87(MlDsa87KeyPair),
     Slh(SlhDsaShake128fKeyPair),
-    Ed25519(sign::KeyPair),
+    Ed25519(Box<sign::KeyPair>),
 }
 fn fixture(alg: &str) -> Fixture {
     match alg {
@@ -32,12 +32,12 @@ fn fixture(alg: &str) -> Fixture {
         "slh-dsa-shake-128f" => {
             Fixture::Slh(SlhDsaShake128fKeyPair::from_secret_key(&[0x44u8; 64]).expect("fixture"))
         }
-        "ed25519" => Fixture::Ed25519(sign::KeyPair {
+        "ed25519" => Fixture::Ed25519(Box::new(sign::KeyPair {
             signing: sign::SigningKey::from_bytes(&[0x55u8; 32]).expect("fixture"),
             verifying: sign::SigningKey::from_bytes(&[0x55u8; 32])
                 .expect("fixture")
                 .verifying_key(),
-        }),
+        })),
         _ => panic!("unknown algorithm"),
     }
 }
