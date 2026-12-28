@@ -111,6 +111,19 @@ pub mod ml_kem_512 {
         Ok(secret.encapsulation_key().to_bytes().to_vec())
     }
 
+    /// Parses a serialized public key (length and encapsulation-key
+    /// structure/canonicality as checked by the ML-KEM parser).
+    /// Success does not prove more than that parsing accepts it.
+    pub fn validate_public_key(public_key: &[u8]) -> Result<(), KemError> {
+        let arr: [u8; PUBLIC_KEY_LEN] = public_key
+            .try_into()
+            .map_err(|_| KemError::InvalidPublicKey)?;
+        let key_arr: ml_kem::Key<ml_kem::ml_kem_512::EncapsulationKey> = arr.into();
+        ml_kem::ml_kem_512::EncapsulationKey::new(&key_arr)
+            .map(|_| ())
+            .map_err(|_| KemError::InvalidPublicKey)
+    }
+
     /// Encapsulates a shared secret to a serialized public key.
     pub fn encapsulate(
         public_key: &[u8],

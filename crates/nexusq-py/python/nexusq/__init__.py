@@ -4,15 +4,48 @@ Public API surface. The native boundary is the private
 ``nexusq._native`` module; this package controls exactly what is
 exported. No cryptography is implemented in Python: operations
 delegate to the Rust core.
+
+Key encapsulation (Phase 3.1, issue #340) follows one chain::
+
+    KemKeyPair / KemPublicKey
+        -> SharedSecret          (opaque Rust-owned handle)
+        -> DerivedKey            (HKDF-SHA256 in Rust)
+        -> seal() / open()       (ChaCha20-Poly1305 in Rust)
+
+No seed, private key, raw shared secret or derived-key material
+ever crosses into Python, and there is no ``to_bytes()`` export
+for secret material. Plaintext crosses only as the result of a
+successful ``DerivedKey.open()``; once it does, CPython does not
+guarantee zeroization of the returned ``bytes`` object, and no
+total-zeroization claim is made for Python-side objects.
+
+Limits enforced before any native call (and again in Rust):
+``context`` 1..1024 bytes, ``info`` 0..1024 bytes, ``aad``
+0..8192 bytes, plaintext at most 16 MiB (sealed values at
+most 16 MiB plus the 29-byte envelope overhead), and
+derived-key ``length`` 16..64. Byte arguments must be exactly
+``bytes``; ``str``, ``bytearray``, ``memoryview`` and ``bytes``
+subclasses are rejected. Algorithms must be ``KemAlgorithm``
+members; a plain ``str`` is rejected even if it equals a member
+value.
+
+Concurrency: the GIL is not released by these operations, and
+handles are not guaranteed safe for ``close()`` racing an
+operation on another thread. Serialize access to a handle.
 """
 
-from typing import Any, cast
+from enum import StrEnum
+from types import TracebackType
+from typing import Any, Final, Literal, NoReturn, Self, SupportsIndex, cast
 
 import nexusq._native as _native
 
 from .exceptions import (
+    AeadError,
+    ClosedError,
     InternalError,
     InvalidArgumentError,
+    KemError,
     NexusQError,
     VaultError,
 )
@@ -34,16 +67,52 @@ _ARGUMENT_ERROR_MESSAGES = {
     "invalid_label_type": "label must be str or None",
     "invalid_label_encoding": "label must be encodable as UTF-8",
 }
-_VAULT_ERROR_CATEGORY = "vault_error"
+# Category -> (public exception type, fixed sanitized message).
+_CATEGORY_ERRORS: dict[str, tuple[type[NexusQError], str]] = {
+    "invalid_argument": (InvalidArgumentError, "invalid argument"),
+    "closed": (ClosedError, "handle is closed"),
+    "kem_error": (KemError, "KEM operation failed"),
+    "aead_error": (AeadError, "AEAD operation failed"),
+    "vault_error": (VaultError, "vault operation failed"),
+}
+
+_MAX_CONTEXT_LEN: Final = 1024
+_MAX_INFO_LEN: Final = 1024
+_MAX_AAD_LEN: Final = 8192
+_MAX_PLAINTEXT_LEN: Final = 16 * 1024 * 1024
+# Sealed cap: max plaintext plus envelope overhead, so every
+# value seal() can produce is a value open() accepts by size.
+_MAX_SEALED_LEN: Final = 16 * 1024 * 1024 + 29
+_MIN_DERIVED_KEY_LEN: Final = 16
+_MAX_DERIVED_KEY_LEN: Final = 64
+_AEAD_KEY_LEN: Final = 32
+# Sealed format v1: 0x01 || nonce[12] || ciphertext || tag[16].
+_SEALED_OVERHEAD: Final = 1 + 12 + 16
+_FINGERPRINT_LEN: Final = 32
+
+_NOT_COPYABLE: Final = "this object cannot be copied or pickled"
+_NOT_CONSTRUCTIBLE: Final = "this handle cannot be constructed directly"
+_IMMUTABLE: Final = "this object is immutable"
+
+# Private construction token: secret-bearing handles can only be
+# created by the operations that produce them, never by passing
+# material (or a forged native object) to a public constructor.
+_HANDLE_TOKEN: Final = object()
 
 
-def _translate_native_error(exc: BaseException) -> NexusQError:
+def _translate_native_error(
+    exc: BaseException,
+    invalid_argument_message: str | None = None,
+) -> NexusQError:
     """Map a native boundary error to a public typed exception.
 
     Known errors are classified by their explicit internal
     category (first exception argument), not by message text.
     Anything unrecognized is an unexpected internal failure and
-    is reported generically.
+    is reported generically. ``invalid_argument_message`` lets a
+    call site replace the generic fixed message for the
+    ``invalid_argument`` category with its own fixed message;
+    the native message text is still never used.
     """
     if isinstance(exc, (TypeError, ValueError)) and len(exc.args) == 2:
         category = exc.args[0]
@@ -51,8 +120,15 @@ def _translate_native_error(exc: BaseException) -> NexusQError:
             message = _ARGUMENT_ERROR_MESSAGES.get(category)
             if message is not None:
                 return InvalidArgumentError(message)
-            if category == _VAULT_ERROR_CATEGORY:
-                return VaultError("vault operation failed")
+            mapped = _CATEGORY_ERRORS.get(category)
+            if mapped is not None:
+                error_type, fixed_message = mapped
+                if (
+                    category == "invalid_argument"
+                    and invalid_argument_message is not None
+                ):
+                    fixed_message = invalid_argument_message
+                return error_type(fixed_message)
     return InternalError("internal error")
 
 
@@ -78,6 +154,502 @@ def backend_info() -> dict[str, str | None]:
         native backend was explicitly enabled at build time.
     """
     return cast("dict[str, str | None]", _native.backend_info())
+
+
+class KemAlgorithm(StrEnum):
+    """Key-encapsulation algorithms exposed to Python.
+
+    ``HYBRID_ML_KEM_1024_X25519`` is a NEXUS-Q hybrid combiner
+    (ML-KEM-1024 plus X25519). It is not X-Wing; ``X_WING`` is
+    the X-Wing construction (ML-KEM-768 plus X25519). The two
+    are distinct algorithms with distinct keys and ciphertexts
+    and must not be interchanged.
+    """
+
+    ML_KEM_512 = "ml-kem-512"
+    ML_KEM_768 = "ml-kem-768"
+    X_WING = "x-wing"
+    HYBRID_ML_KEM_1024_X25519 = "hybrid-ml-kem-1024-x25519"
+
+
+# Exact encoded sizes per algorithm, mirrored from the Rust core
+# constants. They are used only to reject wrong lengths with a
+# fixed message before the native call; Rust validates again.
+_PUBLIC_KEY_LENS: Final[dict[KemAlgorithm, int]] = {
+    KemAlgorithm.ML_KEM_512: 800,
+    KemAlgorithm.ML_KEM_768: 1184,
+    KemAlgorithm.X_WING: 1216,
+    KemAlgorithm.HYBRID_ML_KEM_1024_X25519: 1600,
+}
+_CIPHERTEXT_LENS: Final[dict[KemAlgorithm, int]] = {
+    KemAlgorithm.ML_KEM_512: 768,
+    KemAlgorithm.ML_KEM_768: 1088,
+    KemAlgorithm.X_WING: 1120,
+    KemAlgorithm.HYBRID_ML_KEM_1024_X25519: 1600,
+}
+
+
+def _require_algorithm(value: object) -> KemAlgorithm:
+    if type(value) is not KemAlgorithm:
+        raise InvalidArgumentError("algorithm must be a KemAlgorithm member")
+    return value
+
+
+def _require_bytes(value: object, name: str) -> bytes:
+    # Exactly bytes: subclasses, bytearray, memoryview and str
+    # are rejected so no mutable or aliased buffer crosses.
+    if type(value) is not bytes:
+        raise InvalidArgumentError(f"{name} must be bytes")
+    return value
+
+
+def _require_length(
+    value: bytes,
+    name: str,
+    minimum: int,
+    maximum: int,
+) -> bytes:
+    if not minimum <= len(value) <= maximum:
+        if minimum == maximum:
+            raise InvalidArgumentError(f"{name} has an invalid length")
+        raise InvalidArgumentError(
+            f"{name} must be between {minimum} and {maximum} bytes"
+        )
+    return value
+
+
+def _copy_bytes(value: bytes) -> bytes:
+    # bytes(value) and value[:] may return the same object for an
+    # exact bytes input; go through bytearray so every access
+    # returns a fresh copy that shares nothing with the handle.
+    return bytes(bytearray(value))
+
+
+def _native_bytes(value: object) -> bytes:
+    if type(value) is not bytes:
+        raise InternalError("internal error")
+    return _copy_bytes(value)
+
+
+def _check_native_algorithm(inner: Any, algorithm: KemAlgorithm) -> None:
+    if getattr(inner, "algorithm", None) != algorithm.value:
+        raise InternalError("internal error")
+
+
+class _ImmutableHandle:
+    """Base for KEM handles: immutable, uncopyable, identity-only.
+
+    Equality and hashing are object identity (the defaults);
+    they never depend on key material. Copying, deep-copying,
+    pickling and state extraction all fail with a fixed
+    ``TypeError``. Weak references are allowed: they export no
+    material. There is no ``__dict__``; the native reference in
+    its slot cannot be reassigned or deleted.
+    """
+
+    __slots__ = ()
+
+    def __setattr__(self, name: str, value: Any) -> NoReturn:
+        raise AttributeError(_IMMUTABLE)
+
+    def __delattr__(self, name: str) -> NoReturn:
+        raise AttributeError(_IMMUTABLE)
+
+    def __copy__(self) -> NoReturn:
+        raise TypeError(_NOT_COPYABLE)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> NoReturn:
+        raise TypeError(_NOT_COPYABLE)
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError(_NOT_COPYABLE)
+
+    def __reduce_ex__(self, protocol: SupportsIndex) -> NoReturn:
+        raise TypeError(_NOT_COPYABLE)
+
+    def __getstate__(self) -> NoReturn:
+        raise TypeError(_NOT_COPYABLE)
+
+
+class _CloseableHandle(_ImmutableHandle):
+    """A secret-bearing handle with idempotent ``close()``.
+
+    ``close()`` drops the Rust-owned secret material (zeroized
+    according to the Rust types holding it; no total-zeroization
+    claim is made). Using the handle after ``close()`` raises
+    :class:`ClosedError`. The context-manager form closes on
+    exit, including when the block raises. Only the algorithm
+    and ``closed`` state remain readable after close; every
+    other operation, including ``public_key`` and ``length``,
+    raises :class:`ClosedError`.
+    """
+
+    __slots__ = ("_inner",)
+
+    _inner: Any
+
+    @property
+    def closed(self) -> bool:
+        """Whether ``close()`` has dropped the secret material."""
+        return bool(self._inner.closed)
+
+    def close(self) -> None:
+        """Drop the secret material. Safe to call more than once."""
+        if self.closed:
+            return
+        try:
+            self._inner.close()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+
+    def __enter__(self) -> Self:
+        if self.closed:
+            raise ClosedError("handle is closed")
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> Literal[False]:
+        self.close()
+        return False
+
+
+class KemKeyPair(_CloseableHandle):
+    """A KEM key pair whose private half never leaves Rust.
+
+    Create one with :meth:`generate`. There is no seed or
+    private-key import or export in this phase, and no public
+    constructor accepts secret material. ``public_key`` returns
+    a fresh ``bytes`` copy on every access.
+    """
+
+    __slots__ = ("_algorithm", "_public_key", "__weakref__")
+
+    _algorithm: KemAlgorithm
+    _public_key: bytes
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Only generate() may construct this handle; every direct
+        # attempt fails with the same fixed TypeError.
+        if kwargs or len(args) != 4 or args[0] is not _HANDLE_TOKEN:
+            raise TypeError(_NOT_CONSTRUCTIBLE)
+        object.__setattr__(self, "_inner", args[1])
+        object.__setattr__(self, "_algorithm", args[2])
+        object.__setattr__(self, "_public_key", args[3])
+
+    @classmethod
+    def generate(cls, algorithm: KemAlgorithm) -> "KemKeyPair":
+        """Generate a fresh key pair for ``algorithm`` in Rust.
+
+        ``algorithm`` must be a :class:`KemAlgorithm` member; a
+        plain ``str`` is rejected with
+        :class:`InvalidArgumentError` even if it equals a member
+        value.
+        """
+        checked = _require_algorithm(algorithm)
+        try:
+            inner = _native._KemKeyPair.generate(checked.value)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        _check_native_algorithm(inner, checked)
+        public_key = _native_bytes(inner.public_key)
+        if len(public_key) != _PUBLIC_KEY_LENS[checked]:
+            raise InternalError("internal error")
+        return cls(_HANDLE_TOKEN, inner, checked, public_key)
+
+    @property
+    def algorithm(self) -> KemAlgorithm:
+        """The algorithm this key pair was generated for."""
+        return self._algorithm
+
+    @property
+    def public_key(self) -> bytes:
+        """A fresh copy of the encoded public key.
+
+        Raises :class:`ClosedError` after ``close()``, like
+        every other operation on the handle; copy the public
+        key out before closing if it is needed afterwards.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        return _copy_bytes(self._public_key)
+
+    def decapsulate(self, ciphertext: bytes) -> "SharedSecret":
+        """Decapsulate ``ciphertext`` into a :class:`SharedSecret`.
+
+        ``ciphertext`` must be exactly ``bytes`` of the exact
+        length for the algorithm. For ML-KEM-512 and ML-KEM-768,
+        implicit rejection applies: an altered ciphertext of
+        valid length does not raise; it yields a different
+        shared secret, and the mismatch only surfaces when a
+        later AEAD ``open()`` fails. That behaviour is a
+        property of those algorithms and is not generalized to
+        the hybrid algorithms, whose other component may reject
+        some inputs; in all cases, never treat a successful
+        decapsulation as authentication of the sender.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        checked = _require_bytes(ciphertext, "ciphertext")
+        expected = _CIPHERTEXT_LENS[self._algorithm]
+        _require_length(checked, "ciphertext", expected, expected)
+        try:
+            inner = self._inner.decapsulate(checked)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        return SharedSecret(_HANDLE_TOKEN, inner)
+
+    def __repr__(self) -> str:
+        return f"<KemKeyPair algorithm={self._algorithm.value} closed={self.closed}>"
+
+
+class KemPublicKey(_ImmutableHandle):
+    """An immutable KEM public key.
+
+    Construction validates the exact encoded length for the
+    algorithm and whatever structural checks the Rust core
+    performs on the encoding. Acceptance does not prove that
+    the bytes are a cryptographically valid public key, that
+    they were honestly generated, that a matching private key
+    exists, or anything about the identity of a holder; treat
+    public keys from untrusted sources accordingly.
+
+    For uniformity with the secret-bearing handles, instances
+    cannot be copied or pickled in this phase; reconstruct one
+    from ``algorithm`` and ``to_bytes()`` instead.
+    """
+
+    __slots__ = ("_algorithm", "_inner", "__weakref__")
+
+    _algorithm: KemAlgorithm
+    _inner: Any
+
+    def __init__(self, algorithm: KemAlgorithm, public_key: bytes) -> None:
+        checked_algorithm = _require_algorithm(algorithm)
+        checked_key = _require_bytes(public_key, "public_key")
+        expected = _PUBLIC_KEY_LENS[checked_algorithm]
+        _require_length(checked_key, "public_key", expected, expected)
+        try:
+            inner = _native._KemPublicKey(checked_algorithm.value, checked_key)
+        except Exception as exc:
+            raise _translate_native_error(
+                exc,
+                "public_key is not accepted for the algorithm",
+            ) from None
+        _check_native_algorithm(inner, checked_algorithm)
+        object.__setattr__(self, "_inner", inner)
+        object.__setattr__(self, "_algorithm", checked_algorithm)
+
+    @property
+    def algorithm(self) -> KemAlgorithm:
+        """The algorithm this public key belongs to."""
+        return self._algorithm
+
+    def to_bytes(self) -> bytes:
+        """Return a fresh copy of the encoded public key."""
+        try:
+            encoded = self._inner.to_bytes()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        result = _native_bytes(encoded)
+        if len(result) != _PUBLIC_KEY_LENS[self._algorithm]:
+            raise InternalError("internal error")
+        return result
+
+    def encapsulate(self) -> tuple[bytes, "SharedSecret"]:
+        """Encapsulate to this key.
+
+        Returns ``(ciphertext, shared_secret)``. The ciphertext
+        is public; the shared secret stays in its opaque handle.
+        """
+        try:
+            result = self._inner.encapsulate()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        if type(result) is not tuple or len(result) != 2:
+            raise InternalError("internal error")
+        ciphertext = _native_bytes(result[0])
+        if len(ciphertext) != _CIPHERTEXT_LENS[self._algorithm]:
+            raise InternalError("internal error")
+        return ciphertext, SharedSecret(_HANDLE_TOKEN, result[1])
+
+    def fingerprint(self) -> bytes:
+        """Return the 32-byte domain-separated public-key fingerprint.
+
+        Computed in Rust over the algorithm and the encoded
+        public key. It identifies these exact public bytes for
+        comparison purposes only; it is not a guarantee of
+        identity or authentication. Fingerprints are never
+        computed over secret material.
+        """
+        try:
+            result = self._inner.fingerprint()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        fingerprint = _native_bytes(result)
+        if len(fingerprint) != _FINGERPRINT_LEN:
+            raise InternalError("internal error")
+        return fingerprint
+
+    def __repr__(self) -> str:
+        return f"<KemPublicKey algorithm={self._algorithm.value}>"
+
+
+class SharedSecret(_CloseableHandle):
+    """An opaque KEM shared secret, held only in Rust.
+
+    The only operation is :meth:`derive_key`. There is no raw
+    export, no ``seal``/``open`` on this handle, and no
+    fingerprint of secret material.
+    """
+
+    __slots__ = ("__weakref__",)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if kwargs or len(args) != 2 or args[0] is not _HANDLE_TOKEN:
+            raise TypeError(_NOT_CONSTRUCTIBLE)
+        object.__setattr__(self, "_inner", args[1])
+
+    def derive_key(
+        self,
+        context: bytes,
+        info: bytes = b"",
+        length: int = 32,
+    ) -> "DerivedKey":
+        """Derive a :class:`DerivedKey` with HKDF-SHA256 in Rust.
+
+        ``context`` is required, must be exactly ``bytes`` and
+        1..1024 bytes long, and domain-separates the derivation:
+        use a distinct, stable context per protocol purpose.
+        ``info`` is optional additional separation material,
+        0..1024 bytes. ``length`` is the derived-key length in
+        bytes, 16..64; only a 32-byte derived key can seal and
+        open. The shared secret itself is not consumed; close
+        this handle when it is no longer needed.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        checked_context = _require_bytes(context, "context")
+        _require_length(checked_context, "context", 1, _MAX_CONTEXT_LEN)
+        checked_info = _require_bytes(info, "info")
+        _require_length(checked_info, "info", 0, _MAX_INFO_LEN)
+        if type(length) is not int:
+            raise InvalidArgumentError("length must be an int")
+        if not _MIN_DERIVED_KEY_LEN <= length <= _MAX_DERIVED_KEY_LEN:
+            raise InvalidArgumentError(
+                "length must be between "
+                f"{_MIN_DERIVED_KEY_LEN} and {_MAX_DERIVED_KEY_LEN}"
+            )
+        try:
+            inner = self._inner.derive_key(
+                checked_context,
+                checked_info,
+                length,
+            )
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        if getattr(inner, "length", None) != length:
+            raise InternalError("internal error")
+        return DerivedKey(_HANDLE_TOKEN, inner, length)
+
+    def __repr__(self) -> str:
+        return f"<SharedSecret closed={self.closed}>"
+
+
+class DerivedKey(_CloseableHandle):
+    """An opaque derived key, held only in Rust.
+
+    A 32-byte derived key seals and opens with ChaCha20-Poly1305
+    in Rust. Other lengths exist for protocols that need key
+    material inside Rust only; they cannot seal or open, and no
+    length can be exported or re-derived from.
+    """
+
+    __slots__ = ("_length", "__weakref__")
+
+    _length: int
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if kwargs or len(args) != 3 or args[0] is not _HANDLE_TOKEN:
+            raise TypeError(_NOT_CONSTRUCTIBLE)
+        object.__setattr__(self, "_inner", args[1])
+        object.__setattr__(self, "_length", args[2])
+
+    @property
+    def length(self) -> int:
+        """The derived-key length in bytes (never the material).
+
+        Raises :class:`ClosedError` after ``close()``; the
+        length remains visible in the redacted ``repr``.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        return self._length
+
+    def _require_aead_length(self) -> None:
+        if self.closed:
+            raise ClosedError("handle is closed")
+        if self._length != _AEAD_KEY_LEN:
+            raise InvalidArgumentError(
+                "seal and open require a 32-byte derived key",
+            )
+
+    def seal(self, plaintext: bytes, aad: bytes = b"") -> bytes:
+        """Seal ``plaintext`` with ChaCha20-Poly1305 in Rust.
+
+        Only for a 32-byte derived key. ``plaintext`` must be
+        exactly ``bytes`` of at most 16 MiB; ``aad`` is optional
+        associated data, exactly ``bytes`` of at most 8192
+        bytes, authenticated but not encrypted. The nonce is
+        generated randomly in Rust and is never controlled from
+        Python. The result is the Python AEAD v1 envelope
+        ``0x01 || nonce[12] || ciphertext || tag[16]``; it is
+        not a universal format and not a substitute for the
+        Sealed v1 format.
+        """
+        self._require_aead_length()
+        checked_plaintext = _require_bytes(plaintext, "plaintext")
+        _require_length(checked_plaintext, "plaintext", 0, _MAX_PLAINTEXT_LEN)
+        checked_aad = _require_bytes(aad, "aad")
+        _require_length(checked_aad, "aad", 0, _MAX_AAD_LEN)
+        try:
+            sealed = self._inner.seal(checked_plaintext, checked_aad)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        result = _native_bytes(sealed)
+        if len(result) != len(checked_plaintext) + _SEALED_OVERHEAD:
+            raise InternalError("internal error")
+        return result
+
+    def open(self, sealed: bytes, aad: bytes = b"") -> bytes:
+        """Open a value produced by :meth:`seal` under this key.
+
+        Only for a 32-byte derived key. ``sealed`` must be
+        exactly ``bytes`` of at most 16 MiB plus the 29-byte
+        envelope overhead, and ``aad`` must
+        match the value given to ``seal``. A wrong key, wrong
+        ``aad``, tampering, an unknown envelope version or an
+        impossible length all raise the same generic
+        :class:`AeadError`. The returned plaintext ``bytes``
+        leaves the Rust wiping perimeter; CPython does not
+        guarantee its zeroization.
+        """
+        self._require_aead_length()
+        checked_sealed = _require_bytes(sealed, "sealed")
+        _require_length(checked_sealed, "sealed", 0, _MAX_SEALED_LEN)
+        checked_aad = _require_bytes(aad, "aad")
+        _require_length(checked_aad, "aad", 0, _MAX_AAD_LEN)
+        try:
+            plaintext = self._inner.open(checked_sealed, checked_aad)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        return _native_bytes(plaintext)
+
+    def __repr__(self) -> str:
+        return f"<DerivedKey length={self._length} closed={self.closed}>"
 
 
 class Vault:
@@ -127,9 +699,17 @@ __all__ = [
     "__version__",
     "version",
     "backend_info",
+    "KemAlgorithm",
+    "KemKeyPair",
+    "KemPublicKey",
+    "SharedSecret",
+    "DerivedKey",
     "Vault",
     "NexusQError",
     "InvalidArgumentError",
+    "ClosedError",
+    "KemError",
+    "AeadError",
     "VaultError",
     "InternalError",
 ]

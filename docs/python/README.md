@@ -82,6 +82,125 @@ backup endpoints) until authorization and attack surface are reviewed.
   requirements and license notices documented; `backend_info()` must
   always report the backend actually compiled in.
 
+## Key encapsulation (Phase 3.1, issue #340)
+
+The KEM surface is five public classes and no module-level helper
+functions: `KemAlgorithm`, `KemKeyPair`, `KemPublicKey`,
+`SharedSecret` and `DerivedKey`. The only supported chain is
+
+```text
+KemKeyPair / KemPublicKey
+    -> SharedSecret   (opaque Rust-owned handle)
+    -> DerivedKey     (HKDF-SHA256 in Rust)
+    -> seal() / open()  (ChaCha20-Poly1305 in Rust)
+```
+
+```python
+from nexusq import KemAlgorithm, KemKeyPair, KemPublicKey
+
+with KemKeyPair.generate(KemAlgorithm.ML_KEM_768) as key_pair:
+    public = KemPublicKey(key_pair.algorithm, key_pair.public_key)
+    ciphertext, sender_secret = public.encapsulate()
+    with sender_secret:
+        with sender_secret.derive_key(b"my-protocol/v1") as key:
+            sealed = key.seal(b"hello", aad=b"header")
+    with key_pair.decapsulate(ciphertext) as recipient_secret:
+        with recipient_secret.derive_key(b"my-protocol/v1") as key:
+            assert key.open(sealed, aad=b"header") == b"hello"
+```
+
+Algorithms (`KemAlgorithm` members; a plain `str` is rejected even
+if it equals a member value) and exact encoded sizes:
+
+| Member | Value | Public key | Ciphertext |
+|---|---|---:|---:|
+| `ML_KEM_512` | `ml-kem-512` | 800 | 768 |
+| `ML_KEM_768` | `ml-kem-768` | 1184 | 1088 |
+| `X_WING` | `x-wing` | 1216 | 1120 |
+| `HYBRID_ML_KEM_1024_X25519` | `hybrid-ml-kem-1024-x25519` | 1600 | 1600 |
+
+`HYBRID_ML_KEM_1024_X25519` is a NEXUS-Q hybrid combiner
+(ML-KEM-1024 plus X25519). It is **not** X-Wing, which combines
+ML-KEM-768 with X25519; the two have distinct keys, ciphertexts
+and semantics and must not be interchanged.
+
+Contract and limits:
+
+- No seed or private-key import/export, and no raw shared-secret
+  or derived-key export (`to_bytes()` does not exist on secret
+  handles). Persistence of key pairs is a later phase. No public
+  constructor accepts secret material; `SharedSecret` and
+  `DerivedKey` can only be obtained from the operations above.
+- `SharedSecret.derive_key(context, info=b"", length=32)` is the
+  only use of a shared secret. `context` is required (1..1024
+  bytes) and domain-separates the derivation; `info` is optional
+  extra separation material (0..1024 bytes); `length` is 16..64.
+  Derivation is HKDF-SHA256 in Rust with fixed domain-separation
+  prefixes and length-prefixed `context`/`info`.
+- Only a 32-byte `DerivedKey` can `seal()`/`open()`; other lengths
+  raise `InvalidArgumentError`, as does any attempt to re-derive.
+  Sealing is ChaCha20-Poly1305 with a random 12-byte nonce
+  generated in Rust (never controlled from Python) and the
+  envelope `0x01 || nonce[12] || ciphertext || tag[16]`. This
+  Python AEAD v1 envelope is not a universal format and not a
+  substitute for Sealed v1. Plaintext is at most 16 MiB and a
+  sealed value at most 16 MiB plus the 29-byte envelope
+  overhead, so everything `seal()` produces fits `open()`;
+  `aad` is at most 8192 bytes.
+- Byte arguments must be exactly `bytes`: `str`, `bytearray`,
+  `memoryview` and `bytes` subclasses raise
+  `InvalidArgumentError`. Public keys and ciphertexts must have
+  the exact length for the algorithm.
+- Constructing a `KemPublicKey` validates the exact length and
+  whatever structural checks the Rust core performs on the
+  encoding. Acceptance does **not** prove that the bytes are a
+  cryptographically valid public key, that they were honestly
+  generated, that a matching private key exists, or anything
+  about a holder's identity.
+- `KemPublicKey.fingerprint()` returns a 32-byte domain-separated
+  SHA-256 fingerprint of the algorithm and encoded public key,
+  computed in Rust. It identifies those exact public bytes for
+  comparison only; it is not a guarantee of identity or
+  authentication. Fingerprints are never computed over secrets.
+- Implicit rejection is algorithm-specific and is not generalized:
+  for ML-KEM-512 and ML-KEM-768, an altered ciphertext of valid
+  length does not raise on `decapsulate()`; it yields a different
+  shared secret, and the mismatch surfaces when a later AEAD
+  `open()` fails. The hybrid algorithms' other component may
+  reject some altered inputs with `KemError`. In all cases, a
+  successful decapsulation is not authentication of the sender;
+  authentication comes from the AEAD step.
+- Handles are immutable (`__slots__`, no writable `__dict__`, the
+  native reference cannot be reassigned), compare and hash by
+  identity only, and cannot be copied, deep-copied or pickled
+  (`TypeError` with a fixed message) — including `KemPublicKey`,
+  for uniformity; reconstruct it from `algorithm` and
+  `to_bytes()`. `repr` is redacted: algorithm and `closed` for a
+  key pair, `closed` for a shared secret, `length` and `closed`
+  for a derived key, never material.
+- `close()` is idempotent, drops the Rust-owned secret material,
+  and the context-manager form closes on exit including on
+  exception. Every operation after `close()` raises `ClosedError`
+  (code `closed`), including `public_key` and `length`; only the
+  algorithm and `closed` state remain readable, so copy the
+  public key out before closing if it is needed afterwards.
+  Other typed errors:
+  `InvalidArgumentError` (`invalid_argument`), `KemError`
+  (`kem_error`) and `AeadError` (`aead_error`, deliberately
+  indistinguishable across wrong key/AAD, tampering, unknown
+  envelope version and impossible length). Messages are fixed and
+  sanitized; they never embed inputs or Rust internals.
+- Plaintext crosses only as a successful `open()` result and then
+  leaves the Rust wiping perimeter; CPython does not guarantee
+  zeroization of Python objects and no total-zeroization claim is
+  made. With the native-backend opt-in build, destruction of the
+  backend's extra hybrid key fields is outside Rust's
+  `ZeroizeOnDrop`; official wheels use the RustCrypto backend and
+  do not have that limit.
+- The GIL is not released by these operations, and handles are not
+  guaranteed safe for `close()` racing an operation on another
+  thread; serialize access to a handle.
+
 ## Compatibility and parity contract
 
 - **Capability and format parity, not bug-for-bug parity.** Vault,

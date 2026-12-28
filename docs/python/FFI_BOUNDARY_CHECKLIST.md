@@ -2,7 +2,8 @@
 
 Boundary inventory for the Python-specific scope of issue #87 (FFI/SDK
 secret ownership), completed for the initial surface in Phase 1.3
-(issue #337) and updated in Phase 2.1 (issue #338). This document covers **only** the Python boundary
+(issue #337), updated in Phase 2.1 (issue #338) and extended with
+the KEM handle surface in Phase 3.1 (issue #340). This document covers **only** the Python boundary
 (`nexusq._native`, implemented in `crates/nexusq-py`). Completing it
 does **not** close issue #87 globally and says nothing about the
 other bindings, which remain in maintenance mode. It also does not
@@ -51,7 +52,7 @@ The full rules live in the
   equivalent raw export; derivation and AEAD happen in Rust.
 - [x] Plaintext crosses only as a legitimate decrypt/open result,
   with the CPython zeroization caveat documented at the call site.
-  (No decrypt/open surface exists yet.)
+  (Phase 3.1: `DerivedKey.open()` is that surface.)
 - [x] Passwords enter only through the A4 extractor: `str | bytes |
   bytearray`, minimized intermediate copies, `Zeroizing` Rust
   buffer, best-effort wipe of the caller's `bytearray`, never via
@@ -60,8 +61,9 @@ The full rules live in the
 - [x] Secret-bearing objects: redacted `repr`, no pickle/copy/
   deepcopy, no writable `__dict__`, idempotent `close()`/`lock()`,
   typed error on use after close; locking a vault invalidates
-  derived handles. (Applies from the first secret-bearing object;
-  the current `Vault` handle holds no secret.)
+  derived handles. (Phase 3.1: `KemKeyPair`, `SharedSecret` and
+  `DerivedKey` are the first secret-bearing objects; the `Vault`
+  handle still holds no secret.)
 - [x] Errors crossing the boundary are sanitized: stable messages,
   no secret material, no internal detail in server errors.
 - [x] `Debug`/`repr`/logs/exceptions/tracebacks contain no secret
@@ -144,15 +146,19 @@ of those requires a new inventory entry and the Phase 1 gate below.
 ### Typed exceptions (`nexusq.NexusQError` and subclasses)
 
 1. **Symbol:** `NexusQError`, `InvalidArgumentError`,
-   `VaultError`, `InternalError` in
+   `ClosedError`, `KemError`, `AeadError`, `VaultError`,
+   `InternalError` in
    `crates/nexusq-py/python/nexusq/exceptions.py`, raised by the
-   public package layer mapping native boundary errors.
+   public package layer mapping native boundary errors. The
+   middle three were added in Phase 3.1 (#340) for the KEM
+   handle surface.
 2. **Types:** Python exception classes with a stable `code: str`
-   (`nexusq_error`, `invalid_argument`, `vault_error`,
-   `internal_error`) defined by each class and exposed as a
-   read-only property; the constructor takes only the message,
-   so a code cannot be supplied or overwritten by callers. Codes
-   are independent of the message text.
+   (`nexusq_error`, `invalid_argument`, `closed`, `kem_error`,
+   `aead_error`, `vault_error`, `internal_error`) defined by
+   each class and exposed as a read-only property; the
+   constructor takes only the message, so a code cannot be
+   supplied or overwritten by callers. Codes are independent of
+   the message text.
 3. **Secrets:** messages are sanitized; no password, buffer,
    internal path or Rust internal detail crosses in a message.
 4. **Copies:** one exception object per failure; contents are the
@@ -169,16 +175,27 @@ of those requires a new inventory entry and the Phase 1 gate below.
    `vault_error` category maps to a generic
    `VaultError("vault operation failed")` and core detail does
    not cross; anything unrecognized maps to
-   `InternalError("internal error")`.
+   `InternalError("internal error")`. Phase 3.1 categories map
+   the same way: `invalid_argument` to `InvalidArgumentError`,
+   `closed` to `ClosedError("handle is closed")`, `kem_error`
+   to `KemError("KEM operation failed")` and `aead_error` to
+   `AeadError("AEAD operation failed")`, the last deliberately
+   indistinguishable across wrong key/AAD, tampering, unknown
+   envelope version and impossible length. Argument validation
+   done in the public Python layer raises the same typed errors
+   with fixed messages that never embed the offending value.
 7. **Observable leaks:** type, code and sanitized message only;
    canary-tested including the vault directory path.
 8. **Erasure:** not applicable; nothing secret is stored.
-9. **Tests:** wheel smoke test asserts types, all four codes,
+9. **Tests:** wheel smoke test asserts types, all codes,
    that codes cannot be set via the constructor or assigned,
    sanitized messages and canary absence on success-adjacent
    failure paths (core failure, validation failure, invalid
    types, lone surrogate), and that reworded native errors keep
-   their category-based classification.
+   their category-based classification. Phase 3.1 KEM canaries
+   (`crates/nexusq-py/ci/kem_canaries.py`, run in the wheel job)
+   assert the same for `closed`/`kem_error`/`aead_error`/
+   `invalid_argument`, including traceback rendering.
 10. **Pending risks:** new operations must add only the
     subclasses they need, with codes registered here; do not
     predefine exceptions for future operations.
@@ -305,6 +322,423 @@ of those requires a new inventory entry and the Phase 1 gate below.
 10. **Pending risks:** revalidate when the object gains session
     state in Phase 4.
 
+## Boundary inventory (KEM handles, Phase 3.1, issue #340)
+
+One entry per new public operation, naming both the public symbol
+and the private native symbol behind it. The native classes are
+`_KemKeyPair`, `_KemPublicKey`, `_SharedSecret` and `_DerivedKey`
+in `nexusq._native`; they are not part of the public contract.
+Algorithms: `ml-kem-512` (public key 800 B, ciphertext 768 B),
+`ml-kem-768` (1184/1088), `x-wing` (1216/1120) and
+`hybrid-ml-kem-1024-x25519` (1600/1600). The last is a NEXUS-Q
+hybrid combiner, not X-Wing. Byte arguments must be exactly
+`bytes` on both sides of the boundary (`str`, `bytearray`,
+`memoryview` and `bytes` subclasses are rejected with sanitized
+errors that never embed the value), and lengths are validated in
+Python and again in Rust before the core is called. The GIL is
+not released; handles are not guaranteed safe for `close()`
+racing an operation on another thread.
+
+### `KemAlgorithm`
+
+1. **Symbol:** `KemAlgorithm(StrEnum)` in
+   `crates/nexusq-py/python/nexusq/__init__.py`; members
+   `ML_KEM_512`, `ML_KEM_768`, `X_WING`,
+   `HYBRID_ML_KEM_1024_X25519`. The native side receives only
+   the member's string value.
+2. **Types:** `StrEnum` with values `ml-kem-512`, `ml-kem-768`,
+   `x-wing`, `hybrid-ml-kem-1024-x25519`; Rust parses the value
+   into its algorithm enum.
+3. **Secrets:** public. No secret material.
+4. **Copies:** enum members are singletons; the value string is
+   public.
+5. **Ownership:** Python owns the enum; no Rust state retained.
+6. **Errors:** anything that is not exactly a `KemAlgorithm`
+   member — including a plain `str` equal to a member value —
+   raises `InvalidArgumentError` before any native call; an
+   unknown value reaching Rust is `invalid_argument` likewise.
+7. **Observable leaks:** algorithm names only, by design.
+8. **Erasure:** not applicable.
+9. **Tests:** KEM canaries assert exact values, X-Wing/hybrid
+   distinctness and strict-member rejection on `generate()` and
+   `KemPublicKey`.
+10. **Pending risks:** adding an algorithm is a new inventory
+    and canary obligation, not a silent enum extension.
+
+### `KemKeyPair.generate(algorithm)` / `_KemKeyPair.generate(alg)`
+
+1. **Symbol:** classmethod `KemKeyPair.generate` delegating to
+   `_native._KemKeyPair.generate(alg_str)`, which generates the
+   key pair in the Rust core.
+2. **Types:** in `KemAlgorithm` (native: algorithm `str`); out
+   `KemKeyPair` wrapping `_KemKeyPair` with `.algorithm: str`,
+   `.public_key: bytes`, `.decapsulate()`, `.close()`,
+   `.closed`.
+3. **Secrets:** secret handle. The seed/private key is generated
+   and held only in Rust (zeroizing types per algorithm); it
+   never crosses. The public key is public.
+4. **Copies:** the public key bytes are copied once into the
+   Python wrapper at generation; private material has no
+   Python-side copy. No single-physical-copy claim is made for
+   Rust-internal generation intermediates.
+5. **Ownership:** Rust owns the private material inside the
+   native handle until `close()` or drop; Python owns the
+   wrapper and its public-key copy.
+6. **Errors:** non-member algorithm raises
+   `InvalidArgumentError`; core generation failure maps from
+   `kem_error` to `KemError("KEM operation failed")`; a native
+   result whose algorithm or public-key length does not match
+   the request is `InternalError`. No detail or material in
+   messages.
+7. **Observable leaks:** `repr` shows algorithm and `closed`
+   only; the public key is available by design via
+   `public_key`. Nothing is logged.
+8. **Erasure:** `close()`/drop drops the Rust private material
+   (zeroized according to the holding Rust types; no total
+   zeroization claim). With the native-backend opt-in, extra
+   hybrid key fields are outside Rust `ZeroizeOnDrop`;
+   official wheels do not use that backend.
+9. **Tests:** KEM canaries (all four algorithms: sizes, repr,
+   immutability, no secret-export attributes) and Rust↔Python
+   interop in both directions; Rust-side vectors remain in core.
+10. **Pending risks:** no seed/private-key import or export and
+    no persistence in this phase (Phase 4); concurrent
+    `close()` is not guaranteed safe (see section intro).
+
+### `KemKeyPair.algorithm` / `KemKeyPair.public_key` (native getters)
+
+1. **Symbol:** properties `algorithm` and `public_key` on
+   `KemKeyPair`, backed by `_KemKeyPair.algorithm` /
+   `_KemKeyPair.public_key` read once at generation.
+2. **Types:** out `KemAlgorithm` and `bytes` of the exact
+   algorithm length.
+3. **Secrets:** public metadata and public key only.
+4. **Copies:** `public_key` returns a fresh `bytes` copy on
+   every access, never a shared or mutable view.
+5. **Ownership:** Python wrapper owns the stored public copy;
+   the caller owns each returned copy.
+6. **Errors:** `algorithm` remains readable after `close()`;
+   `public_key` raises `ClosedError` after `close()`, like
+   every other operation on the handle (copy it out first if
+   needed afterwards).
+7. **Observable leaks:** the public key, by design.
+8. **Erasure:** not applicable; public material is not wiped.
+9. **Tests:** KEM canaries assert exact lengths, copy freshness
+   (`is not` between accesses) and `ClosedError` after close.
+10. **Pending risks:** none known; future getters must be
+    classified before exposure.
+
+### `KemKeyPair.decapsulate(ciphertext)` / `_KemKeyPair.decapsulate(ct)`
+
+1. **Symbol:** `KemKeyPair.decapsulate` delegating to
+   `_KemKeyPair.decapsulate(ct)`, returning `_SharedSecret`
+   wrapped as `SharedSecret`.
+2. **Types:** in exact `bytes` ciphertext of the exact
+   algorithm length; out `SharedSecret` handle. No secret bytes
+   cross in either direction.
+3. **Secrets:** secret handle out; ciphertext is public input.
+   The shared secret exists only inside the Rust handle.
+4. **Copies:** ciphertext bytes are borrowed/copied into Rust
+   for the call; the caller's `bytes` is immutable and cannot
+   be wiped, and is public anyway.
+5. **Ownership:** Rust owns the shared secret in the new
+   handle; the key pair keeps owning its private material
+   (decapsulation does not consume it).
+6. **Errors:** wrong type/length raises
+   `InvalidArgumentError`; use after close raises
+   `ClosedError`; core failure maps `kem_error` to `KemError`.
+   Implicit rejection is algorithm-specific and not
+   generalized: for ML-KEM-512/768 an altered ciphertext of
+   valid length does not raise and yields a different secret
+   (surfacing at later AEAD `open()`); the hybrids' X25519
+   component may reject some altered inputs. Successful
+   decapsulation is never sender authentication.
+7. **Observable leaks:** typed errors with fixed messages only;
+   the resulting handle's `repr` is redacted.
+8. **Erasure:** closing the returned handle drops/zeroizes the
+   Rust shared secret per its type; intermediates are
+   zeroizing in Rust.
+9. **Tests:** KEM canaries (roundtrip via derive+seal for all
+   algorithms, altered-ciphertext behaviour per above, foreign
+   key pair cannot open, invalid type/length, use after close)
+   and interop both directions.
+10. **Pending risks:** no raw-secret export exists to misuse;
+    protocols needing one must add a core operation instead of
+    opening the boundary.
+
+### `KemPublicKey(algorithm, public_key)` / `_KemPublicKey(alg, pk)`, `.algorithm`, `.to_bytes()`
+
+1. **Symbol:** `KemPublicKey.__init__` delegating to
+   `_native._KemPublicKey(alg_str, pk_bytes)`; properties/
+   methods `algorithm` and `to_bytes()` backed by the native
+   `.algorithm` / `.to_bytes()`.
+2. **Types:** in `KemAlgorithm` and exact `bytes` of the exact
+   algorithm length; out immutable `KemPublicKey`, `KemAlgorithm`
+   and fresh `bytes` copies respectively.
+3. **Secrets:** public key only; no secret material is accepted
+   or stored.
+4. **Copies:** the encoding is copied into Rust at construction
+   and copied back out fresh on every `to_bytes()`.
+5. **Ownership:** Rust handle and Python wrapper each hold the
+   public encoding; callers own returned copies.
+6. **Errors:** non-member algorithm, non-`bytes` or wrong
+   length raises `InvalidArgumentError` in Python; a native
+   `invalid_argument` (structural checks in the core) maps to
+   the same type with a fixed message. Acceptance validates
+   length and core structural checks only; it does not assert
+   cryptographic validity, honest generation, existence of a
+   matching private key, or holder identity.
+7. **Observable leaks:** algorithm in `repr`; the encoding via
+   `to_bytes()`, by design.
+8. **Erasure:** not applicable; public material. The object has
+   no `close()` and, for uniformity with secret handles, cannot
+   be copied or pickled; reconstruct from `to_bytes()`.
+9. **Tests:** KEM canaries (exact length/type rejection,
+   cross-algorithm length mismatch, copy freshness, identity
+   equality, immutability, no `decapsulate`/`close`).
+10. **Pending risks:** callers must not treat construction
+    success as key validation or authentication (documented in
+    the API contract and docstring).
+
+### `KemPublicKey.encapsulate()` / `_KemPublicKey.encapsulate()`
+
+1. **Symbol:** `KemPublicKey.encapsulate` delegating to
+   `_KemPublicKey.encapsulate()`, returning
+   `(ciphertext: bytes, SharedSecret)`.
+2. **Types:** no input; out exact-length ciphertext `bytes`
+   (public) and a `SharedSecret` handle wrapping
+   `_SharedSecret`.
+3. **Secrets:** secret handle out; ciphertext public. The
+   shared secret never crosses as bytes.
+4. **Copies:** ciphertext copied once into a fresh Python
+   `bytes`; no Python copy of the secret exists.
+5. **Ownership:** Rust owns the shared secret in the new
+   handle; Python owns the ciphertext copy.
+6. **Errors:** core failure maps `kem_error` to `KemError`
+   with a fixed message; malformed native results (type,
+   tuple shape, ciphertext length) are `InternalError`.
+7. **Observable leaks:** ciphertext by design; redacted handle
+   `repr`; nothing logged.
+8. **Erasure:** closing the returned handle drops/zeroizes the
+   Rust shared secret per its type.
+9. **Tests:** KEM canaries (sizes, cross-open equality with
+   decapsulation, distinct secrets do not open each other's
+   sealed values) and interop both directions, where equality
+   is proven by AEAD cross-open, never raw comparison.
+10. **Pending risks:** encapsulation to an untrusted public key
+    authenticates nobody; see the `KemPublicKey` entry.
+
+### `KemPublicKey.fingerprint()` / `_KemPublicKey.fingerprint()`
+
+1. **Symbol:** `KemPublicKey.fingerprint` delegating to
+   `_KemPublicKey.fingerprint()`, computed in Rust as
+   SHA-256 over a fixed domain prefix, the length-prefixed
+   algorithm value and the length-prefixed public key.
+2. **Types:** no input; out 32-byte `bytes`.
+3. **Secrets:** public. Computed only over public material;
+   never over a secret, shared secret or derived key.
+4. **Copies:** a fresh `bytes` per call.
+5. **Ownership:** Python owns each returned copy; no Rust state
+   retained.
+6. **Errors:** none expected; a non-32-byte native result is
+   `InternalError`.
+7. **Observable leaks:** the fingerprint itself, by design. It
+   identifies exact public bytes for comparison; it is not a
+   guarantee of identity or authentication.
+8. **Erasure:** not applicable.
+9. **Tests:** KEM canaries assert stability, 32-byte length,
+   copy freshness, and distinctness across keys and algorithms.
+10. **Pending risks:** do not promote the fingerprint into an
+    identity/authentication claim without a new review.
+
+### `SharedSecret.derive_key(context, info, length)` / `_SharedSecret.derive_key(...)`
+
+1. **Symbol:** `SharedSecret.derive_key` delegating to
+   `_SharedSecret.derive_key(context, info, length)`, HKDF-SHA256
+   in Rust, returning `_DerivedKey` wrapped as `DerivedKey`.
+   Salt and info inputs are domain-separated with fixed
+   prefixes and length-prefixed `context`/`info` (no ambiguous
+   concatenation).
+2. **Types:** in exact `bytes` `context` (1..1024), exact
+   `bytes` `info` (0..1024, default empty) and `int` `length`
+   (16..64, default 32; `bool` rejected); out `DerivedKey`
+   handle. `SharedSecret` has no `seal`/`open`/`to_bytes`.
+3. **Secrets:** secret handle in and out; `context`/`info` are
+   separation inputs, not key material, but are still never
+   echoed in errors. Derived material never crosses as bytes.
+4. **Copies:** `context`/`info` are copied into Rust for the
+   call; HKDF intermediates are zeroizing in Rust. The
+   caller's immutable `bytes` cannot be wiped.
+5. **Ownership:** Rust owns both handles' material; derivation
+   does not consume the shared secret.
+6. **Errors:** invalid type/length raises
+   `InvalidArgumentError`; use after close raises
+   `ClosedError`; a native length mismatch is `InternalError`.
+7. **Observable leaks:** fixed sanitized messages; redacted
+   `repr` on both handles (derived length and `closed` only).
+8. **Erasure:** closing either handle drops its Rust material
+   independently; closing the shared secret does not invalidate
+   already-derived keys.
+9. **Tests:** KEM canaries (boundary sizes, invalid
+   context/info/length, context/info separation proven by AEAD
+   failure, lengths 16..64) and interop with the fixed
+   interop context.
+10. **Pending risks:** `context` discipline is the caller's
+    protocol responsibility; reuse across purposes weakens
+    separation and is documented as such.
+
+### `DerivedKey.seal(plaintext, aad)` / `_DerivedKey.seal(pt, aad)`
+
+1. **Symbol:** `DerivedKey.seal` delegating to
+   `_DerivedKey.seal(pt, aad)`, ChaCha20-Poly1305 in Rust with
+   a random 12-byte nonce generated in Rust and an internal
+   domain-separated, length-prefixed AAD construction.
+2. **Types:** in exact `bytes` plaintext (0..16 MiB) and exact
+   `bytes` `aad` (0..8192, default empty); only on a 32-byte
+   derived key. Out `bytes` envelope
+   `0x01 || nonce[12] || ciphertext || tag[16]`.
+3. **Secrets:** plaintext is secret input; the key never
+   crosses; the sealed output is public ciphertext. The Python
+   AEAD v1 envelope is not a universal format and not a
+   substitute for Sealed v1.
+4. **Copies:** plaintext is copied into Rust for the call; the
+   caller's immutable `bytes` cannot be wiped by the binding.
+   No single-physical-copy claim for CPython-side plaintext.
+5. **Ownership:** Rust owns the key; Python owns the plaintext
+   original and the sealed result.
+6. **Errors:** non-32-byte key, invalid type or over-limit
+   input raises `InvalidArgumentError`; use after close raises
+   `ClosedError`; core failure maps `aead_error` to the generic
+   `AeadError`. Messages never embed plaintext or AAD.
+7. **Observable leaks:** sealed length reveals plaintext length
+   plus 29 bytes (inherent to the envelope); errors and `repr`
+   carry no material; nothing is logged.
+8. **Erasure:** Rust-side plaintext/intermediate buffers are
+   zeroizing; Python-side plaintext originals are outside the
+   wiping perimeter (documented caveat, no total-zeroization
+   claim).
+9. **Tests:** KEM canaries (format byte, exact overhead,
+   nonce randomness, empty plaintext, boundary AAD, over-limit
+   rejection, canary absence from sealed/errors/tracebacks) and
+   interop sealing in both directions.
+10. **Pending risks:** none known beyond the plaintext
+    lifetime caveat above.
+
+### `DerivedKey.open(sealed, aad)` / `_DerivedKey.open(sealed, aad)`
+
+1. **Symbol:** `DerivedKey.open` delegating to
+   `_DerivedKey.open(sealed, aad)`, ChaCha20-Poly1305 in Rust.
+2. **Types:** in exact `bytes` sealed value (at most 16 MiB
+   plus the 29-byte envelope overhead)
+   and exact `bytes` `aad` (0..8192); only on a 32-byte
+   derived key. Out plaintext `bytes`.
+3. **Secrets:** plaintext product out — the one legitimate
+   plaintext crossing; the key never crosses.
+4. **Copies:** sealed/AAD copied into Rust for the call;
+   plaintext copied once into the returned Python `bytes`.
+5. **Ownership:** Rust owns the key; Python owns the returned
+   plaintext and is responsible for its lifetime.
+6. **Errors:** non-32-byte key, invalid type or over-limit
+   input raises `InvalidArgumentError`; use after close raises
+   `ClosedError`; wrong key/AAD, tampering (version, nonce,
+   ciphertext or tag), unknown envelope version and impossible
+   length all map `aead_error` to the same generic
+   `AeadError("AEAD operation failed")`.
+7. **Observable leaks:** the plaintext result by design;
+   failure modes are indistinguishable; errors/`repr` carry no
+   material.
+8. **Erasure:** Rust-side buffers are zeroizing; the returned
+   Python plaintext leaves the wiping perimeter and CPython
+   does not guarantee its zeroization (documented at the call
+   site).
+9. **Tests:** KEM canaries (roundtrip, tamper matrix with a
+   single indistinguishable message, wrong key/context/info/
+   AAD, truncation) and interop opening in both directions.
+10. **Pending risks:** callers holding plaintext longer than
+    needed is outside the binding's control.
+
+### Handle lifecycle: `close()` / `closed` / context managers / `repr` / identity
+
+1. **Symbol:** `close()`, `closed`, `__enter__`/`__exit__` and
+   `__repr__` on `KemKeyPair`, `SharedSecret` and `DerivedKey`,
+   delegating to the native `.close()` / `.closed`;
+   `DerivedKey.length` backed by `_DerivedKey.length`;
+   immutability, identity equality/hashing and copy/pickle
+   rejection on all four handle classes including
+   `KemPublicKey`.
+2. **Types:** `close()` returns `None`; `closed` is `bool`;
+   `length` is `int`; `repr` formats are
+   `<KemKeyPair algorithm=... closed=...>`,
+   `<KemPublicKey algorithm=...>`, `<SharedSecret closed=...>`
+   and `<DerivedKey length=... closed=...>`.
+3. **Secrets:** secret handles hold material only in Rust;
+   `repr`/`str` expose algorithm, length and closed state only,
+   never material, hex or base64 of material.
+4. **Copies:** no copy path exists: `copy.copy`,
+   `copy.deepcopy`, `pickle`, `__reduce__`, `__reduce_ex__`
+   and `__getstate__` raise `TypeError` with a fixed message;
+   there is no `__dict__`, slots cannot be reassigned or
+   deleted (the native reference cannot be substituted), and
+   direct construction of secret handles raises the same fixed
+   `TypeError`. Weak references are allowed (no material
+   export).
+5. **Ownership:** each wrapper owns its native handle reference
+   exclusively; identity is the only equality, so two handles
+   over equal public bytes are distinct objects.
+6. **Errors:** double `close()` is a no-op; entering a closed
+   handle and secret operations after close raise
+   `ClosedError`; the context manager closes on exit including
+   when the block raises, and never suppresses the exception.
+7. **Observable leaks:** closed state, algorithm and derived
+   length only.
+8. **Erasure:** `close()` takes and drops the Rust material
+   (zeroized per the holding types, native-backend opt-in
+   caveat in the `generate` entry); dropping the wrapper
+   without closing drops the native handle the same way. No
+   total-zeroization claim for CPython, allocator or swap.
+9. **Tests:** KEM canaries assert all of the above per handle
+   type, including canary/hex/base64 absence from `repr`/`str`
+   and algorithm/`closed` survival after close. Canaries prove
+   non-exposure through these channels, not physical
+   zeroization.
+10. **Pending risks:** concurrent `close()` racing an operation
+    on another thread is not guaranteed safe (GIL not released,
+    documented); free-threaded CPython needs a fresh review.
+
+### Interop helper (test-only, not shipped)
+
+1. **Symbol:** Rust example `kem_interop` (modes `fixture-pk`,
+   `open-sealed`, `encapsulate-to`, args algorithm and
+   directory) driven by `crates/nexusq-py/ci/kem_interop.py`
+   in the `kem-interop` CI job. It is not part of the public
+   API, not in the wheel, and adds no `_native` symbols.
+2. **Types:** files `pk.bin`, `ct.bin`, `sealed.bin` in a
+   temporary directory; fixed context `interop-context`, AAD
+   `interop-aad`, plaintext `interop-plaintext`.
+3. **Secrets:** only public keys, ciphertexts and sealed values
+   cross through files. The fixture seed exists only in Rust
+   test data; no seed, private key, shared secret or derived
+   key is written to disk, passed in argv or printed. Equality
+   is proven by AEAD cross-open in both directions for all
+   four algorithms, never by raw-secret comparison.
+4. **Copies:** one file copy of each public/sealed value per
+   direction.
+5. **Ownership:** the Python script owns the temporary
+   directory and deletes it on every exit path, including
+   failure.
+6. **Errors:** helper failure is reported with mode, algorithm
+   and exit code only; helper output is never echoed into CI
+   logs.
+7. **Observable leaks:** none beyond public/sealed test values
+   in a deleted temporary directory.
+8. **Erasure:** temporary files are removed with the directory;
+   no secret was ever in them.
+9. **Tests:** the `kem-interop` job itself, on the installed
+   wheel plus the built example.
+10. **Pending risks:** the fixture seed must stay test-only; if
+    the helper ever gains a mode that writes anything else, this
+    entry must be re-reviewed first.
+
 ## Phase gates
 
 - [x] Phase 1.1 (#302): redacted `Debug` for secret-bearing Rust
@@ -319,3 +753,8 @@ of those requires a new inventory entry and the Phase 1 gate below.
   password entry point (`Vault.create`).
 - [ ] No PR exposing unlock, keys or decrypt to Python merges
   before the Phase 1 gate is met and its inventory entries exist.
+- [ ] Phase 3.1 (#340): KEM handle inventory entries above,
+  non-exposure canaries in the wheel job and Rust↔Python interop
+  in both directions for all four algorithms, validated only in
+  GitHub Actions. Green CI is not merge authorization, and this
+  does not close #87 or #83 globally.

@@ -1989,6 +1989,7 @@ name = "nexusq-py"
 version = "4.2.0"
 dependencies = [
  "nexusq-core",
+ "nexusq-ml-kem",
  "pyo3",
  "tempfile",
  "zeroize",
