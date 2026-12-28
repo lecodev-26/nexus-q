@@ -32,6 +32,33 @@ class InvalidArgumentError(NexusQError, TypeError):
     _code: ClassVar[str] = "invalid_argument"
 
 
+class ClosedError(NexusQError, RuntimeError):
+    """A secret-bearing handle was used after ``close()``."""
+
+    _code: ClassVar[str] = "closed"
+
+
+class KemError(NexusQError, ValueError):
+    """A key-encapsulation operation failed in the Rust core.
+
+    The message is deliberately generic: it carries no key,
+    ciphertext or Rust-internal detail.
+    """
+
+    _code: ClassVar[str] = "kem_error"
+
+
+class AeadError(NexusQError, ValueError):
+    """Authenticated encryption or decryption failed.
+
+    Authentication failure, an unknown sealed-format version, an
+    impossible sealed length, a wrong key and a wrong associated
+    data value are deliberately indistinguishable.
+    """
+
+    _code: ClassVar[str] = "aead_error"
+
+
 class VaultError(NexusQError, ValueError):
     """A vault operation failed in the Rust core."""
 
@@ -51,6 +78,9 @@ class InternalError(NexusQError, RuntimeError):
 __all__ = [
     "NexusQError",
     "InvalidArgumentError",
+    "ClosedError",
+    "KemError",
+    "AeadError",
     "VaultError",
     "InternalError",
 ]

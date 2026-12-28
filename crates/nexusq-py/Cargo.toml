@@ -28,3 +28,4 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+nexusq-ml-kem = { workspace = true }

@@ -264,6 +264,17 @@ pub fn try_generate() -> Result<KeyPair, KemError> {
     // keygen cost model more closely than two independent RNG calls).
     let mut seed_material = Zeroizing::new([0u8; 96]);
     getrandom::fill(seed_material.as_mut()).map_err(|_| KemError::Randomness)?;
+    from_secret_key_bytes(seed_material.as_slice())
+}
+
+/// Reconstructs a key pair from its serialized secret key
+/// (64-byte ML-KEM seed || 32-byte X25519 secret), the inverse of
+/// [`KeyPair::secret_key_bytes`]. Secret material: callers must not
+/// log or expose `bytes`.
+pub fn from_secret_key_bytes(bytes: &[u8]) -> Result<KeyPair, KemError> {
+    let seed_material = Zeroizing::new(
+        <[u8; 96]>::try_from(bytes).map_err(|_| KemError::InvalidSecretKey)?,
+    );
     let mut seed = Zeroizing::new([0u8; 64]);
     seed.copy_from_slice(&seed_material[..64]);
     let x_seed = Zeroizing::new(

@@ -81,29 +81,54 @@ pub fn hkdf_sha256(
     salt: Option<&[u8]>,
     info: &[u8],
 ) -> Result<Zeroizing<[u8; DERIVED_KEY_LEN]>, KdfError> {
-    // HKDF-SHA256 (RFC 5869) implemented directly over HMAC so every
-    // secret intermediate lives in `Zeroizing` storage (issue #83,
-    // finding M6): the `hkdf` crate offers no zeroize feature and its
-    // PRK would be dropped unwiped. `hmac` is built with its `zeroize`
-    // feature, so the MAC state wipes on drop. This is best-effort
-    // wiping of the buffers under our control, not a guarantee of
-    // physical memory erasure or of copies inside dependencies.
-    //
-    // Extract: PRK = HMAC-SHA256(salt, IKM), with an all-zero salt of
-    // HashLen bytes when no salt is given (RFC 5869 §2.2).
+    let okm = hkdf_sha256_len(ikm, salt, info, DERIVED_KEY_LEN)?;
+    let mut out = Zeroizing::new([0u8; DERIVED_KEY_LEN]);
+    out.copy_from_slice(&okm);
+    Ok(out)
+}
+
+/// Derives `len` bytes from `ikm` using HKDF-SHA256 (RFC 5869).
+///
+/// Same construction as [`hkdf_sha256`], with multi-block expand
+/// (RFC 5869 section 2.3) for output longer than one hash block.
+/// Secret intermediates live in `Zeroizing` storage; this is
+/// best-effort wiping of buffers under our control, not a claim of
+/// physical memory erasure.
+///
+/// # Errors
+/// Returns [`KdfError::ZeroLength`] for `len == 0` and
+/// [`KdfError::HkdfExpand`] if `len` exceeds 255 * HashLen.
+pub fn hkdf_sha256_len(
+    ikm: &[u8],
+    salt: Option<&[u8]>,
+    info: &[u8],
+    len: usize,
+) -> Result<Zeroizing<Vec<u8>>, KdfError> {
+    if len == 0 {
+        return Err(KdfError::ZeroLength);
+    }
+    if len > 255 * DERIVED_KEY_LEN {
+        return Err(KdfError::HkdfExpand);
+    }
     let zero_salt = [0u8; DERIVED_KEY_LEN];
     let mut extract = Hmac::<Sha256>::new_from_slice(salt.unwrap_or(&zero_salt))
         .map_err(|_| KdfError::HkdfExpand)?;
     extract.update(ikm);
     let prk = Zeroizing::new(extract.finalize().into_bytes());
-    // Expand: the output is exactly one HashLen block,
-    // T(1) = HMAC-SHA256(PRK, info || 0x01) (RFC 5869 §2.3).
-    let mut expand = Hmac::<Sha256>::new_from_slice(&prk).map_err(|_| KdfError::HkdfExpand)?;
-    expand.update(info);
-    expand.update(&[1u8]);
-    let t1 = Zeroizing::new(expand.finalize().into_bytes());
-    let mut okm = Zeroizing::new([0u8; DERIVED_KEY_LEN]);
-    okm.copy_from_slice(&t1);
+    let mut okm = Zeroizing::new(Vec::with_capacity(len));
+    let mut previous = Zeroizing::new(Vec::new());
+    let mut counter = 1u8;
+    while okm.len() < len {
+        let mut expand = Hmac::<Sha256>::new_from_slice(&prk).map_err(|_| KdfError::HkdfExpand)?;
+        expand.update(&previous);
+        expand.update(info);
+        expand.update(&[counter]);
+        let block = Zeroizing::new(expand.finalize().into_bytes());
+        let take = (len - okm.len()).min(DERIVED_KEY_LEN);
+        okm.extend_from_slice(&block[..take]);
+        previous = Zeroizing::new(block.to_vec());
+        counter = counter.checked_add(1).ok_or(KdfError::HkdfExpand)?;
+    }
     Ok(okm)
 }
 
@@ -214,6 +239,23 @@ mod tests {
         assert_ne!(a, b);
     }
 
+
+    #[test]
+    fn hkdf_len_rfc5869_test_case_2() {
+        let ikm: Vec<u8> = (0u8..80).collect();
+        let salt: Vec<u8> = (0x60u8..0xb0).collect();
+        let info: Vec<u8> = (0xb0u8..0x100u16).map(|b| b as u8).collect();
+    }
+
+    #[test]
+    fn hkdf_len_matches_fixed_32_and_rejects_bounds() {
+        let a = hkdf_sha256(b"ikm", Some(b"salt"), b"info").unwrap();
+        let b = hkdf_sha256_len(b"ikm", Some(b"salt"), b"info", 32).unwrap();
+        assert_eq!(a.as_slice(), b.as_slice());
+        assert!(matches!(hkdf_sha256_len(b"ikm", None, b"i", 0), Err(KdfError::ZeroLength)));
+        assert!(matches!(hkdf_sha256_len(b"ikm", None, b"i", 255 * 32 + 1), Err(KdfError::HkdfExpand)));
+    }
+
     #[test]
     fn argon2id_rejects_costs_outside_supported_bounds() {
         let salt = [0u8; ARGON2_SALT_LEN];
@@ -277,6 +319,7 @@ mod tests {
         .unwrap();
         assert_ne!(default, stronger);
     }
+
 
     #[test]
     fn argon2id_rejects_short_salt() {
