@@ -201,6 +201,27 @@ Contract and limits:
   guaranteed safe for `close()` racing an operation on another
   thread; serialize access to a handle.
 
+## Signatures (Phase 3.2, issue #341)
+
+`SignatureAlgorithm`, `SigningKeyPair` and `VerifyingKey`
+expose ML-DSA-44/65/87, SLH-DSA-SHAKE-128f and Ed25519 with
+opaque Rust-held private keys: no seed/private-key import or
+export, exact public-key/signature lengths, message at most
+16 MiB, empty signing context fixed in Rust. RustCrypto
+routes sign deterministically; native-backend ML-DSA-65 is
+hedged, so cross-backend signatures need not be identical,
+only verifiable. `verify()` raises
+`SignatureVerificationError` for correct-length invalid
+signatures; `is_valid()` returns `False` only for those, while
+type/length errors and internal failures still raise.
+Public-key acceptance validates length and, for Ed25519,
+curve-point decoding; for ML-DSA/SLH-DSA it does not prove
+cryptographic validity or holder identity. NIST ACVP ML-DSA
+vectors in-tree cover ML-DSA-65 only and are not FIPS
+validation; other algorithms rely on core roundtrip/tamper
+tests plus Rust↔Python interop, not labelled official.
+SLH-DSA signing is comparatively slow; no timing is promised.
+
 ## Compatibility and parity contract
 
 - **Capability and format parity, not bug-for-bug parity.** Vault,

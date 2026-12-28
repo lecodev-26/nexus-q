@@ -642,6 +642,262 @@ const _: fn() = || {
     assert_zeroize_on_drop::<ml_kem::DecapsulationKey1024>();
 };
 
+// ---- Phase 3.2 (#341): signature opaque handles ----
+use nexusq_core::crypto::pq_sign::{
+    self, ML_DSA_44_PUBLIC_KEY_LEN, ML_DSA_44_SIGNATURE_LEN, ML_DSA_65_PUBLIC_KEY_LEN,
+    ML_DSA_65_SIGNATURE_LEN, ML_DSA_87_PUBLIC_KEY_LEN, ML_DSA_87_SIGNATURE_LEN, MlDsa44KeyPair,
+    MlDsa65KeyPair, MlDsa87KeyPair, PqSignError, SLH_DSA_SHAKE_128F_PUBLIC_KEY_LEN,
+    SLH_DSA_SHAKE_128F_SIGNATURE_LEN, SlhDsaShake128fKeyPair,
+};
+use nexusq_core::crypto::sign;
+
+fn signature_error() -> PyErr {
+    PyValueError::new_err(("signature_error", "signature operation failed"))
+}
+fn signature_verification_error() -> PyErr {
+    PyValueError::new_err((
+        "signature_verification_failed",
+        "signature verification failed",
+    ))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SigAlg {
+    MlDsa44,
+    MlDsa65,
+    MlDsa87,
+    SlhDsaShake128f,
+    Ed25519,
+}
+impl SigAlg {
+    fn parse(s: &str) -> PyResult<Self> {
+        match s {
+            "ml-dsa-44" => Ok(Self::MlDsa44),
+            "ml-dsa-65" => Ok(Self::MlDsa65),
+            "ml-dsa-87" => Ok(Self::MlDsa87),
+            "slh-dsa-shake-128f" => Ok(Self::SlhDsaShake128f),
+            "ed25519" => Ok(Self::Ed25519),
+            _ => Err(invalid_argument()),
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::MlDsa44 => "ml-dsa-44",
+            Self::MlDsa65 => "ml-dsa-65",
+            Self::MlDsa87 => "ml-dsa-87",
+            Self::SlhDsaShake128f => "slh-dsa-shake-128f",
+            Self::Ed25519 => "ed25519",
+        }
+    }
+    fn pk_len(self) -> usize {
+        match self {
+            Self::MlDsa44 => ML_DSA_44_PUBLIC_KEY_LEN,
+            Self::MlDsa65 => ML_DSA_65_PUBLIC_KEY_LEN,
+            Self::MlDsa87 => ML_DSA_87_PUBLIC_KEY_LEN,
+            Self::SlhDsaShake128f => SLH_DSA_SHAKE_128F_PUBLIC_KEY_LEN,
+            Self::Ed25519 => sign::VERIFYING_KEY_LEN,
+        }
+    }
+    fn sig_len(self) -> usize {
+        match self {
+            Self::MlDsa44 => ML_DSA_44_SIGNATURE_LEN,
+            Self::MlDsa65 => ML_DSA_65_SIGNATURE_LEN,
+            Self::MlDsa87 => ML_DSA_87_SIGNATURE_LEN,
+            Self::SlhDsaShake128f => SLH_DSA_SHAKE_128F_SIGNATURE_LEN,
+            Self::Ed25519 => sign::SIGNATURE_LEN,
+        }
+    }
+}
+fn sig_alg_arg(obj: &Bound<'_, PyAny>) -> PyResult<SigAlg> {
+    let s = obj
+        .cast::<PyString>()
+        .map_err(|_| invalid_argument())?
+        .to_str()
+        .map_err(|_| invalid_argument())?;
+    SigAlg::parse(s)
+}
+
+/// Validate a public key as far as core does per algorithm:
+/// exact length for ML-DSA/SLH-DSA (their encodings decode any
+/// correct-length bytes; that is not proof of cryptographic
+/// validity, honest generation, or a matching private key), and
+/// length plus curve-point decoding for Ed25519. ML-DSA-65 also
+/// goes through the core verifier constructor, which decodes
+/// (RustCrypto) or length-validates (native backend).
+fn validate_sig_pk(alg: SigAlg, pk: &[u8]) -> PyResult<()> {
+    if pk.len() != alg.pk_len() {
+        return Err(invalid_argument());
+    }
+    let ok = match alg {
+        SigAlg::MlDsa65 => pq_sign::MlDsa65VerifyingKey::from_public_key(pk).is_ok(),
+        SigAlg::Ed25519 => sign::VerifyingKey::from_bytes(pk).is_ok(),
+        _ => true,
+    };
+    if ok { Ok(()) } else { Err(invalid_argument()) }
+}
+
+fn map_pq_verify(result: Result<(), PqSignError>) -> PyResult<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(PqSignError::InvalidKey) => Err(invalid_argument()),
+        Err(PqSignError::InvalidSignature | PqSignError::VerificationFailed) => {
+            Err(signature_verification_error())
+        }
+        Err(_) => Err(signature_error()),
+    }
+}
+
+fn verify_raw(alg: SigAlg, pk: &[u8], message: &[u8], signature: &[u8]) -> PyResult<()> {
+    match alg {
+        SigAlg::MlDsa44 => map_pq_verify(pq_sign::ml_dsa_44_verify(pk, message, signature)),
+        SigAlg::MlDsa65 => map_pq_verify(pq_sign::ml_dsa_65_verify(pk, message, signature)),
+        SigAlg::MlDsa87 => map_pq_verify(pq_sign::ml_dsa_87_verify(pk, message, signature)),
+        SigAlg::SlhDsaShake128f => {
+            map_pq_verify(pq_sign::slh_dsa_shake_128f_verify(pk, message, signature))
+        }
+        SigAlg::Ed25519 => {
+            let vk = sign::VerifyingKey::from_bytes(pk).map_err(|_| invalid_argument())?;
+            let sig = sign::Signature::from_bytes(signature).map_err(|_| invalid_argument())?;
+            vk.verify(message, &sig)
+                .map_err(|_| signature_verification_error())
+        }
+    }
+}
+
+enum SigningInner {
+    MlDsa44(MlDsa44KeyPair),
+    MlDsa65(MlDsa65KeyPair),
+    MlDsa87(MlDsa87KeyPair),
+    SlhDsaShake128f(SlhDsaShake128fKeyPair),
+    Ed25519(sign::KeyPair),
+}
+impl SigningInner {
+    fn public_key(&self) -> Vec<u8> {
+        match self {
+            Self::MlDsa44(p) => p.public_key(),
+            Self::MlDsa65(p) => p.public_key(),
+            Self::MlDsa87(p) => p.public_key(),
+            Self::SlhDsaShake128f(p) => p.public_key(),
+            Self::Ed25519(p) => p.verifying.to_bytes().to_vec(),
+        }
+    }
+    fn sign(&self, message: &[u8]) -> PyResult<Vec<u8>> {
+        match self {
+            Self::MlDsa44(p) => p.try_sign(message).map_err(|_| signature_error()),
+            Self::MlDsa65(p) => p.try_sign(message).map_err(|_| signature_error()),
+            Self::MlDsa87(p) => p.try_sign(message).map_err(|_| signature_error()),
+            Self::SlhDsaShake128f(p) => p.try_sign(message).map_err(|_| signature_error()),
+            Self::Ed25519(p) => Ok(p.signing.sign(message).to_bytes().to_vec()),
+        }
+    }
+}
+
+#[pyclass(name = "_SigningKeyPair")]
+struct PySigningKeyPair {
+    alg: SigAlg,
+    inner: Option<SigningInner>,
+}
+#[pymethods]
+impl PySigningKeyPair {
+    #[staticmethod]
+    fn generate(algorithm: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let alg = sig_alg_arg(algorithm)?;
+        let inner = match alg {
+            SigAlg::MlDsa44 => SigningInner::MlDsa44(
+                MlDsa44KeyPair::try_generate().map_err(|_| signature_error())?,
+            ),
+            SigAlg::MlDsa65 => SigningInner::MlDsa65(
+                MlDsa65KeyPair::try_generate().map_err(|_| signature_error())?,
+            ),
+            SigAlg::MlDsa87 => SigningInner::MlDsa87(
+                MlDsa87KeyPair::try_generate().map_err(|_| signature_error())?,
+            ),
+            SigAlg::SlhDsaShake128f => SigningInner::SlhDsaShake128f(
+                SlhDsaShake128fKeyPair::try_generate().map_err(|_| signature_error())?,
+            ),
+            SigAlg::Ed25519 => {
+                SigningInner::Ed25519(sign::try_generate().map_err(|_| signature_error())?)
+            }
+        };
+        Ok(Self {
+            alg,
+            inner: Some(inner),
+        })
+    }
+    #[getter]
+    fn algorithm(&self) -> &'static str {
+        self.alg.as_str()
+    }
+    #[getter]
+    fn closed(&self) -> bool {
+        self.inner.is_none()
+    }
+    #[getter]
+    fn public_key<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let inner = self.inner.as_ref().ok_or_else(closed_error)?;
+        Ok(PyBytes::new(py, &inner.public_key()))
+    }
+    fn sign<'py>(
+        &self,
+        py: Python<'py>,
+        message: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let inner = self.inner.as_ref().ok_or_else(closed_error)?;
+        let message = exact_bytes(message, 0, 16 * 1024 * 1024)?;
+        Ok(PyBytes::new(py, &inner.sign(message)?))
+    }
+    fn close(&mut self) {
+        self.inner = None;
+    }
+    fn __repr__(&self) -> String {
+        format!(
+            "<SigningKeyPair algorithm={} closed={}>",
+            self.alg.as_str(),
+            self.inner.is_none()
+        )
+    }
+}
+
+#[pyclass(name = "_VerifyingKey")]
+struct PyVerifyingKey {
+    alg: SigAlg,
+    pk: Vec<u8>,
+}
+#[pymethods]
+impl PyVerifyingKey {
+    #[new]
+    fn new(algorithm: &Bound<'_, PyAny>, public_key: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let alg = sig_alg_arg(algorithm)?;
+        let pk = exact_bytes(public_key, alg.pk_len(), alg.pk_len())?.to_vec();
+        validate_sig_pk(alg, &pk)?;
+        Ok(Self { alg, pk })
+    }
+    #[getter]
+    fn algorithm(&self) -> &'static str {
+        self.alg.as_str()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.pk)
+    }
+    fn verify(&self, message: &Bound<'_, PyAny>, signature: &Bound<'_, PyAny>) -> PyResult<()> {
+        let message = exact_bytes(message, 0, 16 * 1024 * 1024)?;
+        let signature = exact_bytes(signature, self.alg.sig_len(), self.alg.sig_len())?;
+        verify_raw(self.alg, &self.pk, message, signature)
+    }
+    fn fingerprint<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        let mut data = Vec::new();
+        data.extend_from_slice(b"NEXUS-Q/Python/verifying-key-fingerprint/v1");
+        data.extend_from_slice(&(self.alg.as_str().len() as u32).to_be_bytes());
+        data.extend_from_slice(self.alg.as_str().as_bytes());
+        data.extend_from_slice(&(self.pk.len() as u32).to_be_bytes());
+        data.extend_from_slice(&self.pk);
+        PyBytes::new(py, &sha256(&data))
+    }
+    fn __repr__(&self) -> String {
+        format!("<VerifyingKey algorithm={}>", self.alg.as_str())
+    }
+}
+
 /// Python module definition.
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -653,6 +909,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyKemPublicKey>()?;
     m.add_class::<PySharedSecret>()?;
     m.add_class::<PyDerivedKey>()?;
+    m.add_class::<PySigningKeyPair>()?;
+    m.add_class::<PyVerifyingKey>()?;
     Ok(())
 }
 

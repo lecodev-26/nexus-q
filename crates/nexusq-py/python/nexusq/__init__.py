@@ -29,6 +29,14 @@ subclasses are rejected. Algorithms must be ``KemAlgorithm``
 members; a plain ``str`` is rejected even if it equals a member
 value.
 
+Signatures (Phase 3.2, issue #341): ``SigningKeyPair`` /
+``VerifyingKey`` for ML-DSA-44/65/87, SLH-DSA-SHAKE-128f and
+Ed25519. Signing context is empty and not exposed; RustCrypto
+routes sign deterministically while native-backend ML-DSA-65
+signing is hedged, so signatures need not be byte-identical
+across backends, only verifiable. Messages are at most 16 MiB.
+SLH-DSA signing is comparatively slow; no timing is promised.
+
 Concurrency: the GIL is not released by these operations, and
 handles are not guaranteed safe for ``close()`` racing an
 operation on another thread. Serialize access to a handle.
@@ -47,6 +55,8 @@ from .exceptions import (
     InvalidArgumentError,
     KemError,
     NexusQError,
+    SignatureError,
+    SignatureVerificationError,
     VaultError,
 )
 
@@ -73,6 +83,11 @@ _CATEGORY_ERRORS: dict[str, tuple[type[NexusQError], str]] = {
     "closed": (ClosedError, "handle is closed"),
     "kem_error": (KemError, "KEM operation failed"),
     "aead_error": (AeadError, "AEAD operation failed"),
+    "signature_error": (SignatureError, "signature operation failed"),
+    "signature_verification_failed": (
+        SignatureVerificationError,
+        "signature verification failed",
+    ),
     "vault_error": (VaultError, "vault operation failed"),
 }
 
@@ -89,6 +104,7 @@ _AEAD_KEY_LEN: Final = 32
 # Sealed format v1: 0x01 || nonce[12] || ciphertext || tag[16].
 _SEALED_OVERHEAD: Final = 1 + 12 + 16
 _FINGERPRINT_LEN: Final = 32
+_MAX_MESSAGE_LEN: Final = 16 * 1024 * 1024
 
 _NOT_COPYABLE: Final = "this object cannot be copied or pickled"
 _NOT_CONSTRUCTIBLE: Final = "this handle cannot be constructed directly"
@@ -652,6 +668,249 @@ class DerivedKey(_CloseableHandle):
         return f"<DerivedKey length={self._length} closed={self.closed}>"
 
 
+
+class SignatureAlgorithm(StrEnum):
+    """Signature algorithms exposed to Python."""
+
+    ML_DSA_44 = "ml-dsa-44"
+    ML_DSA_65 = "ml-dsa-65"
+    ML_DSA_87 = "ml-dsa-87"
+    SLH_DSA_SHAKE_128F = "slh-dsa-shake-128f"
+    ED25519 = "ed25519"
+
+
+_SIGNING_PUBLIC_KEY_LENS: Final[dict[SignatureAlgorithm, int]] = {
+    SignatureAlgorithm.ML_DSA_44: 1312,
+    SignatureAlgorithm.ML_DSA_65: 1952,
+    SignatureAlgorithm.ML_DSA_87: 2592,
+    SignatureAlgorithm.SLH_DSA_SHAKE_128F: 32,
+    SignatureAlgorithm.ED25519: 32,
+}
+_SIGNATURE_LENS: Final[dict[SignatureAlgorithm, int]] = {
+    SignatureAlgorithm.ML_DSA_44: 2420,
+    SignatureAlgorithm.ML_DSA_65: 3309,
+    SignatureAlgorithm.ML_DSA_87: 4627,
+    SignatureAlgorithm.SLH_DSA_SHAKE_128F: 17088,
+    SignatureAlgorithm.ED25519: 64,
+}
+
+
+def _require_signature_algorithm(value: object) -> SignatureAlgorithm:
+    if type(value) is not SignatureAlgorithm:
+        raise InvalidArgumentError(
+            "algorithm must be a SignatureAlgorithm member"
+        )
+    return value
+
+
+def _check_native_signature_algorithm(
+    inner: Any, algorithm: SignatureAlgorithm
+) -> None:
+    if getattr(inner, "algorithm", None) != algorithm.value:
+        raise InternalError("internal error")
+
+
+class SigningKeyPair(_CloseableHandle):
+    """A signing key pair whose private half never leaves Rust.
+
+    Create one with :meth:`generate`. There is no seed or
+    private-key import or export in this phase, and no public
+    constructor accepts secret material. ``public_key`` returns
+    a fresh ``bytes`` copy on every access.
+    """
+
+    __slots__ = ("_algorithm", "_public_key", "__weakref__")
+
+    _algorithm: SignatureAlgorithm
+    _public_key: bytes
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if kwargs or len(args) != 4 or args[0] is not _HANDLE_TOKEN:
+            raise TypeError(_NOT_CONSTRUCTIBLE)
+        object.__setattr__(self, "_inner", args[1])
+        object.__setattr__(self, "_algorithm", args[2])
+        object.__setattr__(self, "_public_key", args[3])
+
+    @classmethod
+    def generate(cls, algorithm: SignatureAlgorithm) -> "SigningKeyPair":
+        """Generate a fresh key pair for ``algorithm`` in Rust.
+
+        ``algorithm`` must be a :class:`SignatureAlgorithm`
+        member; a plain ``str`` is rejected even if it equals a
+        member value.
+        """
+        checked = _require_signature_algorithm(algorithm)
+        try:
+            inner = _native._SigningKeyPair.generate(checked.value)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        _check_native_signature_algorithm(inner, checked)
+        public_key = _native_bytes(inner.public_key)
+        if len(public_key) != _SIGNING_PUBLIC_KEY_LENS[checked]:
+            raise InternalError("internal error")
+        return cls(_HANDLE_TOKEN, inner, checked, public_key)
+
+    @property
+    def algorithm(self) -> SignatureAlgorithm:
+        """The algorithm this key pair was generated for."""
+        return self._algorithm
+
+    @property
+    def public_key(self) -> bytes:
+        """A fresh copy of the encoded public key.
+
+        Raises :class:`ClosedError` after ``close()``.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        return _copy_bytes(self._public_key)
+
+    def sign(self, message: bytes) -> bytes:
+        """Sign ``message`` (exactly ``bytes``, at most 16 MiB).
+
+        Context is empty and fixed in Rust, not exposed.
+        RustCrypto routes are deterministic; native-backend
+        ML-DSA-65 is hedged. SLH-DSA signing is comparatively
+        slow; no timing is promised.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        checked = _require_bytes(message, "message")
+        _require_length(checked, "message", 0, _MAX_MESSAGE_LEN)
+        try:
+            signature = self._inner.sign(checked)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        result = _native_bytes(signature)
+        if len(result) != _SIGNATURE_LENS[self._algorithm]:
+            raise InternalError("internal error")
+        return result
+
+    def __repr__(self) -> str:
+        return (
+            f"<SigningKeyPair algorithm={self._algorithm.value} "
+            f"closed={self.closed}>"
+        )
+
+
+class VerifyingKey(_ImmutableHandle):
+    """An immutable signature verifying key.
+
+    Construction validates the exact encoded length and the
+    checks core performs per algorithm: Ed25519 also decodes
+    the curve point, while ML-DSA/SLH-DSA encodings of correct
+    length are accepted without that proving cryptographic
+    validity, honest generation, a matching private key, or
+    holder identity.
+
+    For uniformity, instances cannot be copied or pickled;
+    reconstruct from ``algorithm`` and ``to_bytes()``.
+    """
+
+    __slots__ = ("_algorithm", "_inner", "__weakref__")
+
+    _algorithm: SignatureAlgorithm
+    _inner: Any
+
+    def __init__(
+        self, algorithm: SignatureAlgorithm, public_key: bytes
+    ) -> None:
+        checked_algorithm = _require_signature_algorithm(algorithm)
+        checked_key = _require_bytes(public_key, "public_key")
+        expected = _SIGNING_PUBLIC_KEY_LENS[checked_algorithm]
+        _require_length(checked_key, "public_key", expected, expected)
+        try:
+            inner = _native._VerifyingKey(
+                checked_algorithm.value, checked_key
+            )
+        except Exception as exc:
+            raise _translate_native_error(
+                exc,
+                "public_key is not accepted for the algorithm",
+            ) from None
+        _check_native_signature_algorithm(inner, checked_algorithm)
+        object.__setattr__(self, "_inner", inner)
+        object.__setattr__(self, "_algorithm", checked_algorithm)
+
+    @property
+    def algorithm(self) -> SignatureAlgorithm:
+        """The algorithm this verifying key belongs to."""
+        return self._algorithm
+
+    def to_bytes(self) -> bytes:
+        """Return a fresh copy of the encoded public key."""
+        try:
+            encoded = self._inner.to_bytes()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        result = _native_bytes(encoded)
+        if len(result) != _SIGNING_PUBLIC_KEY_LENS[self._algorithm]:
+            raise InternalError("internal error")
+        return result
+
+    def _checked_message_signature(
+        self, message: bytes, signature: bytes
+    ) -> tuple[bytes, bytes]:
+        checked_message = _require_bytes(message, "message")
+        _require_length(checked_message, "message", 0, _MAX_MESSAGE_LEN)
+        checked_signature = _require_bytes(signature, "signature")
+        expected = _SIGNATURE_LENS[self._algorithm]
+        _require_length(checked_signature, "signature", expected, expected)
+        return checked_message, checked_signature
+
+    def verify(self, message: bytes, signature: bytes) -> None:
+        """Verify ``signature`` over ``message``.
+
+        Wrong type or length raises
+        :class:`InvalidArgumentError`; a correct-length
+        signature that is malformed or does not verify raises
+        :class:`SignatureVerificationError`; internal backend
+        failure raises :class:`SignatureError`.
+        """
+        checked_message, checked_signature = (
+            self._checked_message_signature(message, signature)
+        )
+        try:
+            self._inner.verify(checked_message, checked_signature)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+
+    def is_valid(self, message: bytes, signature: bytes) -> bool:
+        """Whether ``signature`` verifies over ``message``.
+
+        ``False`` only for a correct-length signature that is
+        malformed or does not verify. Wrong type/length raises
+        :class:`InvalidArgumentError` and internal failure
+        raises :class:`SignatureError`; neither becomes
+        ``False`` silently.
+        """
+        try:
+            self.verify(message, signature)
+        except SignatureVerificationError:
+            return False
+        return True
+
+    def fingerprint(self) -> bytes:
+        """Return the 32-byte domain-separated fingerprint.
+
+        Computed in Rust over algorithm and public key, in a
+        domain separate from KEM fingerprints. Comparison aid
+        only; not identity or authentication. Never computed
+        over secret material.
+        """
+        try:
+            result = self._inner.fingerprint()
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        fingerprint = _native_bytes(result)
+        if len(fingerprint) != _FINGERPRINT_LEN:
+            raise InternalError("internal error")
+        return fingerprint
+
+    def __repr__(self) -> str:
+        return f"<VerifyingKey algorithm={self._algorithm.value}>"
+
+
 class Vault:
     """A vault file on disk (metadata handle only).
 
@@ -704,12 +963,17 @@ __all__ = [
     "KemPublicKey",
     "SharedSecret",
     "DerivedKey",
+    "SignatureAlgorithm",
+    "SigningKeyPair",
+    "VerifyingKey",
     "Vault",
     "NexusQError",
     "InvalidArgumentError",
     "ClosedError",
     "KemError",
     "AeadError",
+    "SignatureError",
+    "SignatureVerificationError",
     "VaultError",
     "InternalError",
 ]
