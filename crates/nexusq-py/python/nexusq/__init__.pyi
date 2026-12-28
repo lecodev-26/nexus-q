@@ -8,6 +8,8 @@ from .exceptions import InternalError as InternalError
 from .exceptions import InvalidArgumentError as InvalidArgumentError
 from .exceptions import KemError as KemError
 from .exceptions import NexusQError as NexusQError
+from .exceptions import SignatureError as SignatureError
+from .exceptions import SignatureVerificationError as SignatureVerificationError
 from .exceptions import VaultError as VaultError
 
 __version__: str
@@ -94,6 +96,45 @@ class DerivedKey:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool: ...
+
+@final
+class SignatureAlgorithm(StrEnum):
+    ML_DSA_44 = "ml-dsa-44"
+    ML_DSA_65 = "ml-dsa-65"
+    ML_DSA_87 = "ml-dsa-87"
+    SLH_DSA_SHAKE_128F = "slh-dsa-shake-128f"
+    ED25519 = "ed25519"
+
+@final
+class SigningKeyPair:
+    def __init__(self, *args: Never, **kwargs: Never) -> None: ...
+    @classmethod
+    def generate(cls, algorithm: SignatureAlgorithm) -> SigningKeyPair: ...
+    @property
+    def algorithm(self) -> SignatureAlgorithm: ...
+    @property
+    def public_key(self) -> bytes: ...
+    @property
+    def closed(self) -> bool: ...
+    def sign(self, message: bytes) -> bytes: ...
+    def close(self) -> None: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool: ...
+
+@final
+class VerifyingKey:
+    def __init__(self, algorithm: SignatureAlgorithm, public_key: bytes) -> None: ...
+    @property
+    def algorithm(self) -> SignatureAlgorithm: ...
+    def to_bytes(self) -> bytes: ...
+    def verify(self, message: bytes, signature: bytes) -> None: ...
+    def is_valid(self, message: bytes, signature: bytes) -> bool: ...
+    def fingerprint(self) -> bytes: ...
 
 class Vault:
     @classmethod

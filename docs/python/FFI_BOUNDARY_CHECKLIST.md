@@ -739,6 +739,119 @@ racing an operation on another thread.
     the helper ever gains a mode that writes anything else, this
     entry must be re-reviewed first.
 
+## Boundary inventory (signature handles, Phase 3.2, issue #341)
+
+Native classes `_SigningKeyPair` and `_VerifyingKey` in
+`nexusq._native`; not public contract. Algorithms and exact
+sizes: `ml-dsa-44` (public key 1312 B, signature 2420 B),
+`ml-dsa-65` (1952/3309), `ml-dsa-87` (2592/4627),
+`slh-dsa-shake-128f` (32/17088), `ed25519` (32/64). Signing
+context is empty (`ctx = b""`) and not exposed. RustCrypto
+routes sign deterministically; native-backend ML-DSA-65 is
+hedged, so signatures need not be byte-identical across
+backends, only verifiable. Byte arguments are exactly `bytes`;
+message at most 16 MiB; lengths validated in Python and Rust.
+GIL is not released; `close()` racing an operation is not
+guaranteed safe. Official-vector coverage: NIST ACVP ML-DSA
+subset in `crates/nexusq-ml-dsa/tests/acvp/` covers ML-DSA-65
+only (not FIPS validation); ML-DSA-44/87, SLH-DSA and Ed25519
+have core roundtrip/tamper tests and Rust↔Python interop here,
+which are not labelled official vectors.
+
+### `SignatureAlgorithm`
+
+1. **Symbol:** `SignatureAlgorithm(StrEnum)`; native receives
+   only the member value string.
+2. **Types:** values `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`,
+   `slh-dsa-shake-128f`, `ed25519`.
+3. **Secrets:** public.
+4. **Copies:** singletons; value string public.
+5. **Ownership:** Python; no Rust state.
+6. **Errors:** non-member, including plain `str`, raises
+   `InvalidArgumentError` before native call.
+7. **Observable leaks:** algorithm names only.
+8. **Erasure:** not applicable.
+9. **Tests:** signature canaries, strict rejection.
+10. **Pending risks:** new algorithm = new inventory/canaries.
+
+### `SigningKeyPair.generate(algorithm)` / `_SigningKeyPair.generate(alg)`
+
+1. **Symbol:** classmethod delegating to native generate.
+2. **Types:** in `SignatureAlgorithm`; out handle with
+   `.algorithm`, `.public_key`, `.sign()`, `.close()`, `.closed`.
+3. **Secrets:** private key generated/held only in Rust in
+   zeroizing types (compile-time `ZeroizeOnDrop` gates on the
+   real secret types in core, RustCrypto and native ML-DSA-65);
+   never crosses. Ed25519 uses fallible `try_generate`.
+4. **Copies:** public key copied once to wrapper; no Python
+   copy of private material.
+5. **Ownership:** Rust until `close()`/drop.
+6. **Errors:** `InvalidArgumentError`; generation failure
+   `SignatureError` generic; mismatch `InternalError`.
+7. **Observable leaks:** repr algorithm/closed only.
+8. **Erasure:** close/drop zeroizes per holding types; no
+   total-zeroization claim.
+9. **Tests:** canaries all five, interop both directions.
+10. **Pending risks:** no import/export; persistence Phase 4.
+
+### `SigningKeyPair.sign(message)` / `_SigningKeyPair.sign(msg)`
+
+1. **Symbol:** method delegating to native sign.
+2. **Types:** in exact `bytes` ≤16 MiB; out `bytes` exact
+   signature length.
+3. **Secrets:** message/signature public by design; key stays
+   in Rust.
+4. **Copies:** message borrowed; signature copied out.
+5. **Ownership:** caller owns message/signature.
+6. **Errors:** closed `ClosedError`; type/length
+   `InvalidArgumentError`; backend `SignatureError`.
+7. **Observable leaks:** signature itself; no key detail.
+8. **Erasure:** Rust intermediates per core types.
+9. **Tests:** canaries roundtrip/tamper/limits/closed.
+10. **Pending risks:** SLH-DSA slow; no timing promise.
+
+### `VerifyingKey(algorithm, public_key)` / `_VerifyingKey(alg, pk)`, `.to_bytes()`, `.fingerprint()`
+
+1. **Symbol:** constructor plus getters/methods.
+2. **Types:** algorithm member + exact-length `bytes`; out
+   immutable handle, fresh `bytes` copies, 32 B fingerprint.
+3. **Secrets:** public key only.
+4. **Copies:** key copied into native handle; fresh copy out.
+5. **Ownership:** handle owns its copy.
+6. **Errors:** `InvalidArgumentError` for type/length and
+   Ed25519 point decoding; ML-DSA/SLH-DSA correct-length
+   acceptance does not prove cryptographic validity.
+7. **Observable leaks:** public key/fingerprint by design;
+   fingerprint domain `verifying-key-fingerprint/v1`, separate
+   from KEM, not identity/authentication.
+8. **Erasure:** not applicable (public).
+9. **Tests:** canaries sizes/fingerprint/cross-algorithm.
+10. **Pending risks:** untrusted keys need external trust.
+
+### `VerifyingKey.verify(message, signature)` / `.is_valid(...)`
+
+1. **Symbol:** methods delegating to native verify.
+2. **Types:** exact `bytes`, message ≤16 MiB, signature exact
+   length; out `None`/`bool`.
+3. **Secrets:** none.
+4. **Copies:** borrowed inputs.
+5. **Ownership:** caller.
+6. **Errors:** type/length `InvalidArgumentError`;
+   correct-length malformed/non-verifying
+   `SignatureVerificationError` (`is_valid` → `False` only
+   then); internal `SignatureError`, never silent `False`.
+7. **Observable leaks:** validity outcome only.
+8. **Erasure:** not applicable.
+9. **Tests:** canaries tamper both, interop tamper both ways.
+10. **Pending risks:** verification is not sender identity.
+
+### Signature interop helper (test-only, not shipped)
+
+`crates/nexusq-py/examples/signature_interop.rs` +
+`ci/signature_interop.py`: fixture seeds only in Rust test
+data; files contain only `pk.bin`/`sig.bin`; temporary
+directory deleted; not in wheel, no extra `_native` symbols.
+
 ## Phase gates
 
 - [x] Phase 1.1 (#302): redacted `Debug` for secret-bearing Rust

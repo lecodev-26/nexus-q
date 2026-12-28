@@ -3,6 +3,13 @@
 //! The wrappers deliberately expose fixed parameter sets so the vault format
 //! has stable identifiers and sizes. ML-DSA-65 is the primary PQ signature;
 //! SLH-DSA-SHAKE-128f is retained as a conservative hash-based alternative.
+//!
+//! Signing context is empty (`ctx = b""`) for ML-DSA and SLH-DSA,
+//! matching the existing core APIs. Signing mode: the RustCrypto
+//! routes (ML-DSA-44/65/87 and SLH-DSA) are deterministic; the
+//! native-backend ML-DSA-65 route is hedged with fresh OS
+//! randomness, so signatures are not byte-identical across
+//! backends. Both must verify under either backend.
 
 #[cfg(not(feature = "native-backend"))]
 use ml_dsa::MlDsa65;
@@ -443,6 +450,22 @@ pub fn slh_dsa_shake_128f_verify(
     vk.verify(message, &sig)
         .map_err(|_| PqSignError::VerificationFailed)
 }
+
+// Compile-time gates: the secret types actually held by each
+// wrapper must zeroize on drop in this configuration. The
+// wrappers themselves need not implement the trait; their secret
+// fields must. `ZeroizeOnDrop` does not prove physical erasure
+// of every copy.
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<ml_dsa::SigningKey<MlDsa44>>();
+    assert_zeroize_on_drop::<ml_dsa::SigningKey<MlDsa87>>();
+    assert_zeroize_on_drop::<SlhSigningKey<Shake128f>>();
+    #[cfg(not(feature = "native-backend"))]
+    assert_zeroize_on_drop::<ml_dsa::SigningKey<MlDsa65>>();
+    #[cfg(feature = "native-backend")]
+    assert_zeroize_on_drop::<nexusq_native_backend::mldsa65::SigningKey>();
+};
 
 #[cfg(test)]
 mod tests {

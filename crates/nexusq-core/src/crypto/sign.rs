@@ -47,6 +47,10 @@ pub enum SignError {
     /// signature.
     #[error("signature verification failed")]
     VerificationFailed,
+
+    /// The operating system CSPRNG could not provide randomness.
+    #[error("operating system RNG failed")]
+    Randomness,
 }
 
 /// An Ed25519 signing key (private).
@@ -77,14 +81,26 @@ pub struct KeyPair {
 /// Panics if the OS RNG fails.
 #[must_use]
 pub fn generate() -> KeyPair {
+    try_generate().expect("OS RNG failed")
+}
+
+/// Generates a fresh Ed25519 key pair using the OS RNG.
+///
+/// Fallible counterpart of [`generate`] for callers that must not
+/// panic on entropy failure (for example language bindings).
+///
+/// # Errors
+///
+/// Returns [`SignError::Randomness`] if the OS RNG fails.
+pub fn try_generate() -> Result<KeyPair, SignError> {
     let mut seed = Zeroizing::new([0u8; SIGNING_KEY_LEN]);
-    getrandom::fill(seed.as_mut()).expect("OS RNG failed");
+    getrandom::fill(seed.as_mut()).map_err(|_| SignError::Randomness)?;
     let signing = DalekSigningKey::from_bytes(&seed);
     let verifying = signing.verifying_key();
-    KeyPair {
+    Ok(KeyPair {
         signing: SigningKey(signing),
         verifying: VerifyingKey(verifying),
-    }
+    })
 }
 
 impl SigningKey {
@@ -173,6 +189,13 @@ impl Signature {
         Zeroizing::new(self.0.to_bytes())
     }
 }
+
+// Compile-time gate: the secret type actually held must zeroize
+// on drop in this configuration (ed25519-dalek `zeroize` feature).
+const _: fn() = || {
+    fn assert_zeroize_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+    assert_zeroize_on_drop::<DalekSigningKey>();
+};
 
 #[cfg(test)]
 mod tests {

@@ -59,6 +59,26 @@ class AeadError(NexusQError, ValueError):
     _code: ClassVar[str] = "aead_error"
 
 
+class SignatureError(NexusQError, ValueError):
+    """A signature operation failed in the Rust core.
+
+    Internal/backend failure only; an invalid signature is
+    :class:`SignatureVerificationError`, never this class.
+    """
+
+    _code: ClassVar[str] = "signature_error"
+
+
+class SignatureVerificationError(NexusQError, ValueError):
+    """A signature did not verify.
+
+    Correct-length but malformed or non-verifying signatures
+    are deliberately indistinguishable.
+    """
+
+    _code: ClassVar[str] = "signature_verification_failed"
+
+
 class VaultError(NexusQError, ValueError):
     """A vault operation failed in the Rust core."""
 
@@ -81,6 +101,8 @@ __all__ = [
     "ClosedError",
     "KemError",
     "AeadError",
+    "SignatureError",
+    "SignatureVerificationError",
     "VaultError",
     "InternalError",
 ]
