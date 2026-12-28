@@ -37,6 +37,19 @@ signing is hedged, so signatures need not be byte-identical
 across backends, only verifiable. Messages are at most 16 MiB.
 SLH-DSA signing is comparatively slow; no timing is promised.
 
+Sealed v1 and symmetric AEAD (Phase 3.3, issue #342):
+``sealed_seal`` / ``sealed_open`` reuse the Phase 3.1 X-Wing
+handles and produce/open the frozen core artifact (NQSL v1,
+suite 0x0001) with a mandatory public ``context``. Sealed v1
+does not authenticate the sender: anyone who knows the
+recipient public key can create a valid artifact. It is not
+interchangeable with the ``DerivedKey`` envelope.
+``SymmetricKey`` is a generate-only AES-256-GCM /
+ChaCha20-Poly1305 handle with its own envelope, also not
+interchangeable with ``DerivedKey``; there is no raw-key
+import/export and no derivation from ``SharedSecret`` in this
+phase.
+
 Concurrency: the GIL is not released by these operations, and
 handles are not guaranteed safe for ``close()`` racing an
 operation on another thread. Serialize access to a handle.
@@ -55,6 +68,7 @@ from .exceptions import (
     InvalidArgumentError,
     KemError,
     NexusQError,
+    SealedError,
     SignatureError,
     SignatureVerificationError,
     VaultError,
@@ -90,6 +104,17 @@ _CATEGORY_ERRORS: dict[str, tuple[type[NexusQError], str]] = {
     ),
     "vault_error": (VaultError, "vault operation failed"),
 }
+# Sealed v1 categories -> (stable core code, fixed message).
+# Structural/unknown-suite failures keep distinct codes; after
+# structural validation every opening failure is the generic
+# ``open_failed`` with one identical message.
+_SEALED_CATEGORY_ERRORS: dict[str, tuple[str, str]] = {
+    "sealed_unsupported_suite": ("unsupported_suite", "unsupported sealed suite"),
+    "sealed_invalid_artifact": ("invalid_artifact", "invalid sealed artifact"),
+    "sealed_open_failed": ("open_failed", "sealed opening failed"),
+    "sealed_randomness_failed": ("randomness_failed", "sealed randomness failed"),
+    "sealed_encryption_failed": ("encryption_failed", "sealed encryption failed"),
+}
 
 _MAX_CONTEXT_LEN: Final = 1024
 _MAX_INFO_LEN: Final = 1024
@@ -105,6 +130,15 @@ _AEAD_KEY_LEN: Final = 32
 _SEALED_OVERHEAD: Final = 1 + 12 + 16
 _FINGERPRINT_LEN: Final = 32
 _MAX_MESSAGE_LEN: Final = 16 * 1024 * 1024
+# Sealed v1: context 1..1024 UTF-8 bytes; artifact at most
+# 1157 + 1024 + 16 MiB (core MAX_ARTIFACT_LEN). The artifact
+# format itself is not public API; these only bound inputs.
+_MAX_SEALED_CONTEXT_LEN: Final = 1024
+_MAX_SEALED_ARTIFACT_LEN: Final = 16_779_397
+# Symmetric envelope v1 overhead: 0x01 || alg_id || nonce[12]
+# || ciphertext || tag[16].
+_SYMMETRIC_OVERHEAD: Final = 2 + 12 + 16
+_MAX_SYMMETRIC_SEALED_LEN: Final = 16 * 1024 * 1024 + _SYMMETRIC_OVERHEAD
 
 _NOT_COPYABLE: Final = "this object cannot be copied or pickled"
 _NOT_CONSTRUCTIBLE: Final = "this handle cannot be constructed directly"
@@ -136,6 +170,10 @@ def _translate_native_error(
             message = _ARGUMENT_ERROR_MESSAGES.get(category)
             if message is not None:
                 return InvalidArgumentError(message)
+            sealed = _SEALED_CATEGORY_ERRORS.get(category)
+            if sealed is not None:
+                sealed_code, sealed_message = sealed
+                return SealedError(sealed_message, code=sealed_code)
             mapped = _CATEGORY_ERRORS.get(category)
             if mapped is not None:
                 error_type, fixed_message = mapped
@@ -903,6 +941,205 @@ class VerifyingKey(_ImmutableHandle):
         return f"<VerifyingKey algorithm={self._algorithm.value}>"
 
 
+def _require_sealed_context(value: object) -> str:
+    # Exactly str (bytes/subclasses rejected). Length is counted
+    # in UTF-8 bytes, not characters; NUL/U+FEFF and the exact
+    # bounds are revalidated in Rust by core, the single source
+    # of truth for context rules.
+    if type(value) is not str:
+        raise InvalidArgumentError("context must be str")
+    try:
+        encoded_len = len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise InvalidArgumentError("context must be encodable as UTF-8") from None
+    if not 1 <= encoded_len <= _MAX_SEALED_CONTEXT_LEN:
+        raise InvalidArgumentError(
+            f"context must be between 1 and {_MAX_SEALED_CONTEXT_LEN} UTF-8 bytes"
+        )
+    if "\x00" in value or "\ufeff" in value:
+        raise InvalidArgumentError("context must not contain NUL or U+FEFF")
+    return value
+
+
+def sealed_seal(recipient: KemPublicKey, context: str, plaintext: bytes) -> bytes:
+    """Seal ``plaintext`` to an X-Wing recipient (Sealed v1).
+
+    ``recipient`` must be exactly a :class:`KemPublicKey` with
+    algorithm ``KemAlgorithm.X_WING``; any other type or
+    algorithm raises :class:`InvalidArgumentError`. ``context``
+    is mandatory public UTF-8 (exactly ``str``, 1..1024 UTF-8
+    bytes, no NUL/U+FEFF), authenticated and visible in the
+    artifact; it must be supplied byte-for-byte to
+    :func:`sealed_open` and must not contain secrets.
+    ``plaintext`` is exactly ``bytes``, at most 16 MiB.
+
+    Returns the frozen core artifact (NQSL v1, suite 0x0001:
+    X-Wing + HKDF-SHA256 + AES-256-GCM) with no Python
+    envelope. This does not authenticate the sender: anyone
+    who knows the recipient public key can create a valid
+    artifact, and there is no replay protection. Not
+    interchangeable with the ``DerivedKey`` or ``SymmetricKey``
+    envelopes.
+    """
+    if type(recipient) is not KemPublicKey:
+        raise InvalidArgumentError("recipient must be a KemPublicKey")
+    if recipient.algorithm is not KemAlgorithm.X_WING:
+        raise InvalidArgumentError("recipient must use KemAlgorithm.X_WING")
+    checked_context = _require_sealed_context(context)
+    checked_plaintext = _require_bytes(plaintext, "plaintext")
+    _require_length(checked_plaintext, "plaintext", 0, _MAX_PLAINTEXT_LEN)
+    try:
+        artifact = _native.sealed_seal(
+            recipient._inner, checked_context, checked_plaintext
+        )
+    except Exception as exc:
+        raise _translate_native_error(exc) from None
+    return _native_bytes(artifact)
+
+
+def sealed_open(recipient: KemKeyPair, context: str, artifact: bytes) -> bytes:
+    """Open a Sealed v1 ``artifact`` with an X-Wing key pair.
+
+    ``recipient`` must be exactly a :class:`KemKeyPair` with
+    algorithm ``KemAlgorithm.X_WING`` (closed raises
+    :class:`ClosedError`); ``context`` must match the sealing
+    context byte-for-byte; ``artifact`` is exactly ``bytes``
+    of at most 16,779,397 bytes, validated before core.
+
+    Fail-closed: unknown suite raises :class:`SealedError`
+    code ``unsupported_suite`` and structural damage code
+    ``invalid_artifact``; after structural validation, wrong
+    context, wrong recipient and cryptographic tampering all
+    raise the identical generic ``open_failed``. Opening does
+    not authenticate the sender. The returned plaintext
+    ``bytes`` leaves the Rust wiping perimeter; CPython does
+    not guarantee its zeroization.
+    """
+    if type(recipient) is not KemKeyPair:
+        raise InvalidArgumentError("recipient must be a KemKeyPair")
+    if recipient.algorithm is not KemAlgorithm.X_WING:
+        raise InvalidArgumentError("recipient must use KemAlgorithm.X_WING")
+    if recipient.closed:
+        raise ClosedError("handle is closed")
+    checked_context = _require_sealed_context(context)
+    checked_artifact = _require_bytes(artifact, "artifact")
+    _require_length(checked_artifact, "artifact", 0, _MAX_SEALED_ARTIFACT_LEN)
+    try:
+        plaintext = _native.sealed_open(
+            recipient._inner, checked_context, checked_artifact
+        )
+    except Exception as exc:
+        raise _translate_native_error(exc) from None
+    return _native_bytes(plaintext)
+
+
+class SymmetricAlgorithm(StrEnum):
+    """Symmetric AEAD algorithms exposed to Python."""
+
+    AES_256_GCM = "aes-256-gcm"
+    CHACHA20_POLY1305 = "chacha20-poly1305"
+
+
+def _require_symmetric_algorithm(value: object) -> SymmetricAlgorithm:
+    if type(value) is not SymmetricAlgorithm:
+        raise InvalidArgumentError("algorithm must be a SymmetricAlgorithm member")
+    return value
+
+
+class SymmetricKey(_CloseableHandle):
+    """An opaque symmetric AEAD key, held only in Rust.
+
+    Create one with :meth:`generate` (the only creation path
+    in this phase): no raw-key import or export, no derivation
+    from ``SharedSecret``, no public constructor accepting
+    material. The envelope is
+    ``0x01 || alg_id || nonce[12] || ciphertext || tag[16]``
+    with a random Rust nonce; it is not interchangeable with
+    the ``DerivedKey`` envelope or Sealed v1 artifacts.
+    """
+
+    __slots__ = ("_algorithm", "__weakref__")
+
+    _algorithm: SymmetricAlgorithm
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if kwargs or len(args) != 3 or args[0] is not _HANDLE_TOKEN:
+            raise TypeError(_NOT_CONSTRUCTIBLE)
+        object.__setattr__(self, "_inner", args[1])
+        object.__setattr__(self, "_algorithm", args[2])
+
+    @classmethod
+    def generate(cls, algorithm: SymmetricAlgorithm) -> "SymmetricKey":
+        """Generate a fresh random key for ``algorithm`` in Rust.
+
+        ``algorithm`` must be a :class:`SymmetricAlgorithm`
+        member; a plain ``str`` is rejected even if it equals
+        a member value. Randomness failure raises
+        :class:`AeadError`, never a panic.
+        """
+        checked = _require_symmetric_algorithm(algorithm)
+        try:
+            inner = _native._SymmetricKey.generate(checked.value)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        if getattr(inner, "algorithm", None) != checked.value:
+            raise InternalError("internal error")
+        return cls(_HANDLE_TOKEN, inner, checked)
+
+    @property
+    def algorithm(self) -> SymmetricAlgorithm:
+        """The algorithm this key was generated for."""
+        return self._algorithm
+
+    def seal(self, plaintext: bytes, aad: bytes = b"") -> bytes:
+        """Seal ``plaintext`` under this key.
+
+        Exactly ``bytes``, at most 16 MiB; ``aad`` exactly
+        ``bytes``, at most 8192 bytes, authenticated but not
+        encrypted. The nonce is random in Rust and never
+        controlled or exposed separately from Python.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        checked_plaintext = _require_bytes(plaintext, "plaintext")
+        _require_length(checked_plaintext, "plaintext", 0, _MAX_PLAINTEXT_LEN)
+        checked_aad = _require_bytes(aad, "aad")
+        _require_length(checked_aad, "aad", 0, _MAX_AAD_LEN)
+        try:
+            sealed = self._inner.seal(checked_plaintext, checked_aad)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        result = _native_bytes(sealed)
+        if len(result) != len(checked_plaintext) + _SYMMETRIC_OVERHEAD:
+            raise InternalError("internal error")
+        return result
+
+    def open(self, sealed: bytes, aad: bytes = b"") -> bytes:
+        """Open a value produced by :meth:`seal` under this key.
+
+        ``aad`` must match. Wrong key, wrong ``aad``,
+        tampering, unknown version, an envelope for the other
+        algorithm or an impossible length all raise the same
+        generic :class:`AeadError`. Returned plaintext leaves
+        the Rust wiping perimeter; CPython does not guarantee
+        its zeroization.
+        """
+        if self.closed:
+            raise ClosedError("handle is closed")
+        checked_sealed = _require_bytes(sealed, "sealed")
+        _require_length(checked_sealed, "sealed", 0, _MAX_SYMMETRIC_SEALED_LEN)
+        checked_aad = _require_bytes(aad, "aad")
+        _require_length(checked_aad, "aad", 0, _MAX_AAD_LEN)
+        try:
+            plaintext = self._inner.open(checked_sealed, checked_aad)
+        except Exception as exc:
+            raise _translate_native_error(exc) from None
+        return _native_bytes(plaintext)
+
+    def __repr__(self) -> str:
+        return f"<SymmetricKey algorithm={self._algorithm.value} closed={self.closed}>"
+
+
 class Vault:
     """A vault file on disk (metadata handle only).
 
@@ -958,6 +1195,10 @@ __all__ = [
     "SignatureAlgorithm",
     "SigningKeyPair",
     "VerifyingKey",
+    "sealed_seal",
+    "sealed_open",
+    "SymmetricAlgorithm",
+    "SymmetricKey",
     "Vault",
     "NexusQError",
     "InvalidArgumentError",
@@ -966,6 +1207,7 @@ __all__ = [
     "AeadError",
     "SignatureError",
     "SignatureVerificationError",
+    "SealedError",
     "VaultError",
     "InternalError",
 ]

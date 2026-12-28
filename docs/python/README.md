@@ -222,6 +222,41 @@ validation; other algorithms rely on core roundtrip/tamper
 tests plus Rust↔Python interop, not labelled official.
 SLH-DSA signing is comparatively slow; no timing is promised.
 
+## Sealed v1 and symmetric AEAD (Phase 3.3, issue #342)
+
+`sealed_seal(recipient, context, plaintext)` /
+`sealed_open(recipient, context, artifact)` reuse the Phase
+3.1 X-Wing handles (`KemPublicKey` / `KemKeyPair` with
+`KemAlgorithm.X_WING` exactly) and produce/open the frozen
+core artifact (NQSL v1, suite `0x0001`: X-Wing +
+HKDF-SHA256 + AES-256-GCM) with no Python envelope and no
+format constants as public API. `context` is mandatory public
+UTF-8 (exactly `str`, 1..1024 UTF-8 bytes, no NUL/U+FEFF),
+authenticated, visible in the artifact, and must match
+byte-for-byte on open; plaintext is at most 16 MiB and
+artifacts at most 16,779,397 bytes, validated before core.
+Sealed v1 does **not** authenticate the sender: anyone who
+knows the recipient public key can create a valid artifact,
+and there is no replay protection. Failures are fail-closed:
+`SealedError` codes `unsupported_suite` / `invalid_artifact`
+for structural or unknown-suite rejection, and one identical
+generic `open_failed` for wrong context, wrong recipient and
+cryptographic tampering after structural validation;
+caller-input failures raise `InvalidArgumentError`.
+Interop is proven Python↔Rust and Python↔`@nexusq/wasm`
+(committed package under Node) in both directions.
+
+`SymmetricAlgorithm` / `SymmetricKey` expose AES-256-GCM and
+ChaCha20-Poly1305 as a generate-only opaque handle: no
+raw-key import/export and no derivation from `SharedSecret`
+in this phase. Its envelope
+`0x01 || alg_id || nonce[12] || ciphertext || tag[16]` (random
+Rust nonce, domain-separated internal AAD) is distinct from
+and not interchangeable with the `DerivedKey` envelope or
+Sealed v1 artifacts. Plaintext/AAD limits match `DerivedKey`
+(16 MiB / 8192 B); every opening failure is the same generic
+`AeadError`.
+
 ## Compatibility and parity contract
 
 - **Capability and format parity, not bug-for-bug parity.** Vault,
