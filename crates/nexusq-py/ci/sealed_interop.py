@@ -50,8 +50,7 @@ def run_helper(helper, mode, directory):
         )
     except subprocess.TimeoutExpired:
         raise AssertionError(
-            f"sealed_interop helper timed out: mode={mode} "
-            f"after {HELPER_TIMEOUT}s"
+            f"sealed_interop helper timed out: mode={mode} after {HELPER_TIMEOUT}s"
         ) from None
     if result.returncode != 0:
         raise AssertionError(
@@ -114,9 +113,7 @@ class WasmHelper:
                 raise AssertionError(
                     f"WASM helper timed out on: {name} after {timeout}s"
                 )
-            ready, _, _ = select.select(
-                [self.process.stdout], [], [], remaining
-            )
+            ready, _, _ = select.select([self.process.stdout], [], [], remaining)
             if not ready:
                 raise AssertionError(
                     f"WASM helper timed out on: {name} after {timeout}s"
