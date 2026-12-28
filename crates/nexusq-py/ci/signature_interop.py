@@ -38,7 +38,12 @@ def python_to_rust(helper, algorithm):
         with SigningKeyPair.generate(algorithm) as pair:
             (directory / "pk.bin").write_bytes(pair.public_key)
             (directory / "sig.bin").write_bytes(pair.sign(MESSAGE))
-        run_helper(helper, "verify", algorithm, directory)
+        try:
+            run_helper(helper, "verify", algorithm, directory)
+        except AssertionError as exc:
+            raise AssertionError(
+                f"python_to_rust failed: algorithm={algorithm.value}"
+            ) from exc
 
 
 def rust_to_python(helper, algorithm):
@@ -48,11 +53,22 @@ def rust_to_python(helper, algorithm):
         public_key = (directory / "pk.bin").read_bytes()
         signature = (directory / "sig.bin").read_bytes()
         verifying = VerifyingKey(algorithm, public_key)
-        verifying.verify(MESSAGE, signature)
-        assert verifying.is_valid(MESSAGE, signature)
+        try:
+            verifying.verify(MESSAGE, signature)
+        except Exception as exc:
+            # Name the algorithm and direction only; never print
+            # key or signature material.
+            raise AssertionError(
+                f"rust_to_python verify failed: algorithm={algorithm.value}"
+            ) from exc
+        assert verifying.is_valid(MESSAGE, signature), (
+            f"rust_to_python is_valid false: algorithm={algorithm.value}"
+        )
         bad = bytearray(signature)
         bad[0] ^= 0x01
-        assert not verifying.is_valid(MESSAGE, bytes(bad))
+        assert not verifying.is_valid(MESSAGE, bytes(bad)), (
+            f"rust_to_python tamper accepted: algorithm={algorithm.value}"
+        )
 
 
 def main(argv):
