@@ -9,7 +9,7 @@
 //   generate            -> "pk <hex>"
 //   open <ctx> <hex>    -> "ok <plaintext-hex>" | "err"
 //   seal <ctx> <pkhex> <plaintext-hex> -> "ok <artifact-hex>" | "err"
-//   quit
+//   quit                -> "quit", then closes stdin/stdout and exits
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -45,6 +45,13 @@ for await (const line of rl) {
       const artifact = wasm.sealed_seal(unhex(pkHex), context, unhex(plaintextHex));
       console.log(`ok ${hex(artifact)}`);
     } else if (command === "quit") {
+      // Explicit reply, flushed before closing, so Python never
+      // waits on a line that will not come. Closing readline and
+      // destroying stdin releases the event loop; without this
+      // the process stays alive after the break (deadlock).
+      await new Promise((resolve) => process.stdout.write("quit\n", resolve));
+      rl.close();
+      process.stdin.destroy();
       break;
     } else {
       console.log("err");
